@@ -664,7 +664,7 @@ PlayerSettings:
   webEnableSubmoduleStrippingCompatibility: 0
   scriptingDefineSymbols:
     Android: CROSS_PLATFORM_INPUT
-    Standalone: CROSS_PLATFORM_INPUT;SENTIS_ANALYTICS_ENABLED;APP_UI_EDITOR_ONLY
+    Standalone: CROSS_PLATFORM_INPUT;APP_UI_EDITOR_ONLY
     Windows Store Apps: MOBILE_INPUT
     iPhone: CROSS_PLATFORM_INPUT
   additionalCompilerArguments: {}
