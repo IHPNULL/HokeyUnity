@@ -263,19 +263,21 @@ public class MatchManager : MonoBehaviour
         Control(t, best);
         if (attacker[t] == best) attacker[t] = -1;
         SetCameras(menu: false);
-        if (best == prev) return;
-        switchedAt[t] = Time.unscaledTime;   // the marker pulses on the new robot
-        bool one = GameConfig.players == GameConfig.Players.One && !NetSession.Online;
-        string who = one ? "" : team == Team.Blue ? "AZUL · " : "VERMELHO · ";
-        if (!NetSession.IsClient) Banner?.Invoke(who + "ROBÔ " + (best + 1), team == Team.Blue ? BlueColor : RedColor);
+        // Local only: the marker pulses and that player's tool chip reads "ROBÔ n" for a moment
+        // (no shared banner, nothing sent to the online peer).
+        if (best != prev) switchedAt[t] = Time.unscaledTime;
     }
 
     // ---- player marker (2x2 / 3x3) -----------------------------------------------------------
     // A team-coloured arrow hovering over the robot each player drives (also on the online joiner,
-    // which gets human[] from the snapshots). It pulses for 0.5 s after a switch.
+    // which gets human[] from the snapshots). It pulses a little for 0.5 s after a switch. Each
+    // team's marker has its own layer, and that team's cameras cull it: the player never sees their
+    // own marker, only the other split-screen view does.
     readonly Transform[] markers = new Transform[2];
     readonly float[] switchedAt = { -10f, -10f };
     public Transform PlayerMarker(Team t) => markers[(int)t];
+    public static int MarkerLayer(Team t) { int l = LayerMask.NameToLayer(t == Team.Blue ? "Marker Blue" : "Marker Red"); return l >= 0 ? l : 0; }
+    public float SwitchedAt(Team t) => switchedAt[(int)t];   // the HUD chip shows "ROBÔ n" for a moment
 
     Transform MakeMarker(int t)
     {
@@ -288,6 +290,7 @@ public class MatchManager : MonoBehaviour
         });
         var col = t == 1 ? BlueColor : RedColor;
         var go = new GameObject("Player Marker", typeof(MeshFilter), typeof(MeshRenderer));
+        go.layer = MarkerLayer((Team)t);
         go.transform.SetParent(transform, false);
         go.GetComponent<MeshFilter>().sharedMesh = mesh;
         var mr = go.GetComponent<MeshRenderer>();
@@ -309,7 +312,7 @@ public class MatchManager : MonoBehaviour
             if (mk.gameObject.activeSelf != on) mk.gameObject.SetActive(on);
             if (!on) continue;
             float size = Mathf.Abs(r.transform.lossyScale.x);   // 100 per chassis unit
-            float pulse = 1f + 0.6f * Mathf.Clamp01(1f - (Time.unscaledTime - switchedAt[t]) / 0.5f);
+            float pulse = 1f + 0.25f * Mathf.Clamp01(1f - (Time.unscaledTime - switchedAt[t]) / 0.5f);
             mk.SetPositionAndRotation(r.transform.position + Vector3.up * (size * (0.9f + 0.05f * Mathf.Sin(Time.unscaledTime * 4f))),
                                       Quaternion.Euler(0, Time.unscaledTime * 90f, 0));
             mk.localScale = new Vector3(0.5f, 0.6f, 0.5f) * size * pulse;
@@ -559,6 +562,8 @@ public class MatchManager : MonoBehaviour
                 bool teamShown = online ? t == myTeam : (t == 1 || !one);
                 bool on = !menu && i == human[t] && teamShown;
                 cam.gameObject.SetActive(on);
+                int mine = MarkerLayer((Team)t);
+                if (mine != 0) cam.cullingMask &= ~(1 << mine);   // never the own team's marker
                 cam.rect = one ? new Rect(0, 0, 1, 1) : t == 1 ? blueRect : redRect;
             }
         blueCam = teams[1][Mathf.Max(0, human[1])].GetComponentInChildren<Camera>(true);

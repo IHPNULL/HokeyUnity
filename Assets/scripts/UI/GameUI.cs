@@ -413,6 +413,9 @@ public class GameUI : MonoBehaviour
         return r ? r.GetComponent<RobotTools>() : null;
     }
 
+    public const float SwitchNoteTime = 1f;
+    public string ChipTitle(MatchManager.Team t) => chips[(int)t].go.activeSelf ? chips[(int)t].name.text : "";   // tests
+
     void UpdateChip(ToolChip c, MatchManager.Team team)
     {
         var tools = LocalTools(team);
@@ -424,7 +427,9 @@ public class GameUI : MonoBehaviour
         c.rt.anchoredPosition = new Vector2(24, 20);
 
         var tool = tools.Tool;
-        c.name.text = Tools.Name(tool).ToUpperInvariant();
+        // Just after a robot switch the title line names the new robot for 1 s.
+        bool switched = Time.unscaledTime - mm.SwitchedAt(team) < SwitchNoteTime;
+        c.name.text = switched ? "ROBÔ " + (mm.HumanIndex(team) + 1) : Tools.Name(tool).ToUpperInvariant();
         float cd = tools.Cooldown;
         if (cd > c.lastCd + 0.05f) c.total = cd;   // a fresh cooldown: its length is the bar's full width
         c.lastCd = cd;

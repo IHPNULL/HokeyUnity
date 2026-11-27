@@ -425,20 +425,54 @@ public class MatchTest
             var d = m[0].transform.position - robot.transform.position;
             Assert.Less(new Vector2(d.x, d.z).magnitude, 80f, "marker over " + robot.name);
             Assert.Greater(d.y, 30f, "marker above the robot");
+            // ...but never in the camera of the robot it marks.
+            var cam = robot.GetComponentInChildren<Camera>(true);
+            Assert.IsTrue(cam.gameObject.activeInHierarchy, "the marked robot's camera is on");
+            Assert.AreNotEqual(0, m[0].layer, "marker on its own layer");
+            Assert.AreEqual(0, cam.cullingMask & (1 << m[0].layer), "own camera culls its marker");
         }
         OnlyOver(blues[mm.HumanIndex(Team.Blue)]);
+        var ui = Object.FindAnyObjectByType<GameUI>();
+        StringAssert.DoesNotContain("ROBÔ", ui.ChipTitle(Team.Blue));
+        string bannerBefore = BannerText();
 
         mm.SwitchRobot(Team.Blue);
         yield return null; yield return null;
         int h = mm.HumanIndex(Team.Blue);
         Assert.AreNotEqual(0, h, "switched");
-        Assert.AreEqual("ROBÔ " + (h + 1), BannerText(), "switch banner");
+        Assert.AreEqual("ROBÔ " + (h + 1), ui.ChipTitle(Team.Blue), "the chip names the new robot");
+        Assert.AreEqual(bannerBefore, BannerText(), "no shared banner for a switch");
         OnlyOver(blues[h]);
         Assert.AreSame(Markers()[0].transform, mm.PlayerMarker(Team.Blue));
+        float t = 0; while (t < GameUI.SwitchNoteTime + 0.2f) { t += Time.unscaledDeltaTime; yield return null; }
+        StringAssert.DoesNotContain("ROBÔ", ui.ChipTitle(Team.Blue), "the note goes away after about 1 s");
 
         mm.QuitToMenu();
         yield return null;
         Assert.AreEqual(0, Markers().Length, "no marker in the menu");
         GameConfig.format = GameConfig.Format.OneVsOne; mm.ApplyFormat();
     }
+    // N1: in 2 Player 3x3 each half hides its own team's marker and still shows the other team's.
+    [UnityTest]
+    public IEnumerator SplitScreenHidesOwnMarkerShowsTheOther()
+    {
+        yield return Load();
+        GameConfig.players = GameConfig.Players.Two; GameConfig.kind = GameConfig.Kind.QuickMatch;
+        GameConfig.goalsPerPeriod = 5; GameConfig.minutesPerPeriod = 5; GameConfig.arena = 0; GameConfig.format = GameConfig.Format.ThreeVsThree;
+        mm.StartMatch();
+        yield return WaitState("Playing", 5);
+        yield return null;
+        var blueCam = Robots(Team.Blue)[mm.HumanIndex(Team.Blue)].GetComponentInChildren<Camera>(true);
+        var redCam = Robots(Team.Red)[mm.HumanIndex(Team.Red)].GetComponentInChildren<Camera>(true);
+        int blueLayer = mm.PlayerMarker(Team.Blue).gameObject.layer, redLayer = mm.PlayerMarker(Team.Red).gameObject.layer;
+        Assert.IsTrue(mm.PlayerMarker(Team.Blue).gameObject.activeInHierarchy && mm.PlayerMarker(Team.Red).gameObject.activeInHierarchy, "both markers");
+        Assert.AreNotEqual(blueLayer, redLayer);
+        Assert.AreEqual(0, blueCam.cullingMask & (1 << blueLayer), "blue view hides the blue marker");
+        Assert.AreNotEqual(0, blueCam.cullingMask & (1 << redLayer), "blue view shows the red marker");
+        Assert.AreEqual(0, redCam.cullingMask & (1 << redLayer), "red view hides the red marker");
+        Assert.AreNotEqual(0, redCam.cullingMask & (1 << blueLayer), "red view shows the blue marker");
+        mm.QuitToMenu();
+        GameConfig.format = GameConfig.Format.OneVsOne; mm.ApplyFormat();
+    }
+
 }
