@@ -147,18 +147,22 @@ public static class FxPool
         return ps;
     }
 
-    // Confetti out of a net's mouth: up and toward the rink. teamColor = the scoring team.
+    // Confetti out of a net: a fountain up and along the goal mouth, only a little toward the rink.
+    // The goal camera (RobotCameraRig) sits on the rink side of the net, so pieces thrown outward
+    // flew past its lens as big slabs; kept over the net they stay in its frame.
+    // teamColor = the scoring team.
     public static void GoalBurst(Vector3 at, Vector3 outward, Color teamColor)
     {
         Ensure();
         GoalBursts++;
         outward.y = 0; outward = outward.sqrMagnitude > 1e-4f ? outward.normalized : Vector3.zero;
+        var along = Vector3.Cross(Vector3.up, outward);   // across the goal mouth
         var ep = new ParticleSystem.EmitParams();
         for (int i = 0; i < GoalBurstPieces; i++)
         {
-            var dir = (outward * Random.Range(0.2f, 1.1f) + Vector3.up * Random.Range(0.9f, 1.7f) + Random.insideUnitSphere * 0.55f).normalized;
+            var dir = (outward * Random.Range(0f, 0.3f) + along * Random.Range(-0.7f, 0.7f) + Vector3.up * Random.Range(1f, 1.6f) + Random.insideUnitSphere * 0.3f).normalized;
             ep.position = at + Vector3.up * 30f + Random.insideUnitSphere * 25f;
-            ep.velocity = dir * Random.Range(450f, 1000f);
+            ep.velocity = dir * Random.Range(300f, 620f);   // peaks ~100-170 over the crossbar, inside the goal view
             ep.startLifetime = Random.Range(1.7f, GoalBurstLife);
             float len = Random.Range(18f, 30f);
             ep.startSize3D = new Vector3(len, len * Random.Range(0.45f, 0.7f), 1f);
