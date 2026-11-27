@@ -27,6 +27,15 @@ public class GameUI : MonoBehaviour
     Text redScore, blueScore, clockText, periodText, bannerText, countText;
     Image[] redDots = new Image[2], blueDots = new Image[2];
     float bannerUntil;
+    Text hudHint;
+
+    // HUD tool chip, one per local player: tool name, ready / cooldown bar, claw holding.
+    class ToolChip { public GameObject go; public RectTransform rt, fill; public Text name, status; public float total = 1f, lastCd; }
+    readonly ToolChip[] chips = new ToolChip[2];   // [0] red, [1] blue
+
+    // Pause (offline) / menu overlay (online)
+    Text pauseTitle; GameObject btnQuitMenu, btnLeaveMatch;
+    string dropShown = "";   // the disconnect reason on the online screen, shown as a warning
 
     // Result
     Text resultTitle, resultSub, resultInfo;
@@ -36,6 +45,11 @@ public class GameUI : MonoBehaviour
     static readonly Color Panel2 = new Color(1f, 1f, 1f, 0.06f);
     static readonly Color Accent = new Color(0.13f, 0.83f, 0.93f);
     static readonly Color Dim = new Color(0.72f, 0.78f, 0.88f);
+    static readonly Color Spark = new Color(1f, 0.882f, 0.302f);   // Amarelo Centelha #FFE14D: warnings, "disco preso"
+
+    // Menu keys: the Horizontal / Vertical axes drive the robots (W/S = drive), so the menus read
+    // their own axes (arrows + WASD, see ProjectSettings/InputManager.asset). Submit: Enter or Space.
+    public const string NavX = "UI Horizontal", NavY = "UI Vertical";
 
     public bool InSetup => setup && setup.activeSelf;
 
@@ -57,6 +71,8 @@ public class GameUI : MonoBehaviour
     {
         if (!FindAnyObjectByType<EventSystem>())
             new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule)).transform.SetParent(transform, false);
+        var module = FindAnyObjectByType<StandaloneInputModule>();
+        if (module) { module.horizontalAxis = NavX; module.verticalAxis = NavY; }
 
         var cgo = new GameObject("UI Canvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
         cgo.transform.SetParent(transform, false);
@@ -75,9 +91,10 @@ public class GameUI : MonoBehaviour
         shade.rectTransform.anchorMax = new Vector2(0.48f, 1f);
 
         var col = Column("Col", title.transform, new Vector2(0.06f, 0.5f), new Vector2(0f, 0.5f), new Vector2(720, 760), 26);
-        var t = Label(col, "OMEGA", 150, Color.white, TextAnchor.MiddleLeft, FontStyle.Bold); Size(t, 720, 150);
-        var t2 = Label(col, "HOCKEY", 150, Accent, TextAnchor.MiddleLeft, FontStyle.Bold); Size(t2, 720, 140);
-        var sub = Label(col, "Robôs no gelo · melhor de 3 períodos", 30, Dim, TextAnchor.MiddleLeft); Size(sub, 720, 60);
+        // Name as text until the PUCKBOTS logo image lands (Brand/images/logo/puckbots/).
+        var t = Label(col, "PUCK<color=#21D4ED>BOTS</color>", 120, Color.white, TextAnchor.MiddleLeft, FontStyle.Bold); Size(t, 720, 150);
+        var sub = Label(col, "Hóquei de robôs", 36, Dim, TextAnchor.MiddleLeft); Size(sub, 720, 60);
+        var rule = Label(col, "Vença 2 de 3 períodos.", 26, Dim, TextAnchor.MiddleLeft); Size(rule, 720, 40);
         Spacer(col, 30);
         Btn(col, "1 JOGADOR", () => OpenSetup(GameConfig.Players.One), 460, 84, true);
         Btn(col, "2 JOGADORES", () => OpenSetup(GameConfig.Players.Two), 460, 84, false);
@@ -120,7 +137,7 @@ public class GameUI : MonoBehaviour
         setupHint = Label(col, "", 26, Dim, TextAnchor.MiddleCenter); Size(setupHint, 880, 60);
 
         var buttons = RowGroup("Buttons", col, 880, 96, 24);
-        Btn(buttons, "VOLTAR", () => { if (NetSession.Online) { LeaveOnline(); return; } setup.SetActive(false); title.SetActive(true); Select(title); }, 300, 84, false, ghost: true);
+        Btn(buttons, "VOLTAR", BackFromSetup, 300, 84, false, ghost: true);
         Btn(buttons, "JOGAR", OpenRobots, 420, 84, true);
     }
 
@@ -129,17 +146,17 @@ public class GameUI : MonoBehaviour
     {
         robots = Stretch("Robots", root);
         var panel = Img("Panel", robots.transform, Bg, round);
-        var pr = panel.rectTransform; pr.anchorMin = pr.anchorMax = new Vector2(0.5f, 0.5f); pr.sizeDelta = new Vector2(1760, 800);
-        var col = Column("Col", panel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(1680, 740), 14);
+        var pr = panel.rectTransform; pr.anchorMin = pr.anchorMax = new Vector2(0.5f, 0.5f); pr.sizeDelta = new Vector2(1760, 900);
+        var col = Column("Col", panel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(1680, 840), 14);
         var h = Label(col, "ESCOLHA OS ROBÔS", 56, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Size(h, 1680, 76);
 
-        var teamsRow = RowGroup("Teams", col, 1680, 470, 40);
+        var teamsRow = RowGroup("Teams", col, 1680, 570, 40);
         for (int t = 1; t >= 0; t--)
         {
             bool blue = t == 1;
             var c = new GameObject(blue ? "Blue Team" : "Red Team", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement)).transform;
             c.SetParent(teamsRow, false);
-            var le = c.GetComponent<LayoutElement>(); le.preferredWidth = 800; le.preferredHeight = 470;
+            var le = c.GetComponent<LayoutElement>(); le.preferredWidth = 800; le.preferredHeight = 570;
             var v = c.GetComponent<VerticalLayoutGroup>(); v.spacing = 6; v.childAlignment = TextAnchor.UpperCenter;
             v.childControlWidth = v.childControlHeight = true; v.childForceExpandWidth = v.childForceExpandHeight = false;
 
@@ -159,7 +176,10 @@ public class GameUI : MonoBehaviour
                         if (NetSession.IsClient && NetSession.Instance) NetSession.Instance.SendPicks();
                     }, vis, 800);
                 slotButtons.Add((blue, rows[rows.Count - 1].row.GetComponentsInChildren<Button>(true)));
-                var st = Label(c, "", 22, Dim, TextAnchor.MiddleLeft); Size(st, 800, 30);
+                // What the tool does (and whether a key uses it), then the stats in words.
+                var tl = Label(c, "", 24, Color.white, TextAnchor.MiddleLeft); Size(tl, 800, 30); tl.gameObject.name = "Tool Hint";
+                dyn.Add((tl, () => { var r = RobotCatalog.Get(GameConfig.Robots(blue)[slot]); return r ? "   " + Tools.Hint(r.tool) : ""; }, vis));
+                var st = Label(c, "", 22, Dim, TextAnchor.MiddleLeft); Size(st, 800, 28);
                 dyn.Add((st, () => "   " + RobotCatalog.Stats(RobotCatalog.Get(GameConfig.Robots(blue)[slot])), vis));
             }
             var budget = Label(c, "", 24, Dim, TextAnchor.MiddleLeft, FontStyle.Bold); Size(budget, 800, 40);
@@ -172,7 +192,7 @@ public class GameUI : MonoBehaviour
 
         robotsHint = Label(col, "", 24, Dim, TextAnchor.MiddleCenter); Size(robotsHint, 1680, 40);
         var buttons = RowGroup("Buttons", col, 1680, 96, 24);
-        Btn(buttons, "VOLTAR", () => { if (NetSession.IsClient) { LeaveOnline(); return; } robots.SetActive(false); setup.SetActive(true); RefreshSetup(); Select(setup); }, 300, 84, false, ghost: true);
+        Btn(buttons, "VOLTAR", BackFromRobots, 300, 84, false, ghost: true);
         startButton = Btn(buttons, "COMEÇAR", Play, 420, 84, true);
         robots.SetActive(false);
     }
@@ -200,7 +220,7 @@ public class GameUI : MonoBehaviour
         try { ipField.text = PlayerPrefs.GetString("lastHostIP", ""); } catch { }
         Btn(joinRow, "ENTRAR", Join, 300, 76, false);
         onlineStatus = Label(col, "", 28, Accent, TextAnchor.MiddleCenter, FontStyle.Bold); Size(onlineStatus, 1000, 110);
-        Btn(col, "VOLTAR", () => { if (NetSession.Instance) NetSession.Instance.Shutdown(); online.SetActive(false); title.SetActive(true); Select(title); }, 300, 72, false, ghost: true);
+        Btn(col, "VOLTAR", BackFromOnline, 300, 72, false, ghost: true);
         online.SetActive(false);
     }
 
@@ -221,11 +241,55 @@ public class GameUI : MonoBehaviour
     void LeaveOnline()
     {
         if (NetSession.Instance) NetSession.Instance.Shutdown();
+        NetSession.Status = "Você saiu. Crie uma partida ou digite um código.";
         setup.SetActive(false); robots.SetActive(false); title.SetActive(false);
         online.SetActive(true); RefreshOnline(); Select(online);
     }
 
-    void RefreshOnline() { if (onlineStatus) onlineStatus.text = NetSession.Status; }
+    // Pause menu, online: close the session (the other player gets "o outro jogador saiu") and
+    // land on the online screen.
+    void LeaveMatchOnline()
+    {
+        if (NetSession.Instance) NetSession.Instance.Shutdown();
+        NetSession.Status = "Você saiu da partida.";
+        online.SetActive(true);   // before QuitToMenu, so the menu stays on the online screen
+        mm.QuitToMenu();
+        title.SetActive(false); RefreshOnline(); Select(online);
+    }
+
+    // Back actions: the VOLTAR buttons and Esc call the same thing.
+    void BackFromSetup()
+    {
+        if (NetSession.Online) { LeaveOnline(); return; }
+        setup.SetActive(false); title.SetActive(true); Select(title);
+    }
+
+    void BackFromRobots()
+    {
+        if (NetSession.IsClient) { LeaveOnline(); return; }
+        robots.SetActive(false); setup.SetActive(true); RefreshSetup(); Select(setup);
+    }
+
+    void BackFromOnline()
+    {
+        if (NetSession.Instance) NetSession.Instance.Shutdown();
+        online.SetActive(false); title.SetActive(true); Select(title);
+    }
+
+    void RefreshOnline()
+    {
+        if (!onlineStatus) return;
+        onlineStatus.text = NetSession.Status;
+        onlineStatus.color = dropShown != "" && NetSession.Status == dropShown ? Spark : Accent;   // a drop reason reads as a warning
+    }
+
+    // The other player left (or the link dropped): stay on the online screen with the reason.
+    void ShowDropReason()
+    {
+        dropShown = NetSession.LastDropReason; NetSession.LastDropReason = "";
+        title.SetActive(false); setup.SetActive(false); robots.SetActive(false);
+        online.SetActive(true); RefreshOnline(); Select(online);
+    }
 
     // Connection events: a player joined (host -> setup), connected (joiner -> robots), or the link dropped.
     void OnNetChanged()
@@ -245,7 +309,7 @@ public class GameUI : MonoBehaviour
         }
         else if (setup.activeSelf || robots.activeSelf)
         {
-            if (NetSession.IsHost) { setup.SetActive(false); robots.SetActive(false); online.SetActive(true); }   // waiting for a new player
+            if (NetSession.IsHost) { setup.SetActive(false); robots.SetActive(false); online.SetActive(true); dropShown = NetSession.LastDropReason; NetSession.LastDropReason = ""; }   // waiting for a new player
             else if (!NetSession.Online && GameConfig.players == GameConfig.Players.Two && wasOnlineScreen) { setup.SetActive(false); robots.SetActive(false); online.SetActive(true); }
             RefreshOnline();
         }
@@ -266,10 +330,11 @@ public class GameUI : MonoBehaviour
         var b = Img("Scoreboard", hud.transform, Bg, round);
         board = b.rectTransform; board.sizeDelta = new Vector2(760, 118);
 
+        // Blue on the left, red on the right: the same order as the arena scoreboard (ScoreboardDisplay).
         var redBox = Img("Red", b.transform, new Color(MatchManager.RedColor.r, MatchManager.RedColor.g, MatchManager.RedColor.b, 0.9f), round).rectTransform;
-        redBox.anchorMin = new Vector2(0, 0); redBox.anchorMax = new Vector2(0.32f, 1); redBox.offsetMin = new Vector2(8, 8); redBox.offsetMax = new Vector2(-4, -8);
+        redBox.anchorMin = new Vector2(0.68f, 0); redBox.anchorMax = new Vector2(1, 1); redBox.offsetMin = new Vector2(4, 8); redBox.offsetMax = new Vector2(-8, -8);
         var blueBox = Img("Blue", b.transform, new Color(MatchManager.BlueColor.r, MatchManager.BlueColor.g, MatchManager.BlueColor.b, 0.9f), round).rectTransform;
-        blueBox.anchorMin = new Vector2(0.68f, 0); blueBox.anchorMax = new Vector2(1, 1); blueBox.offsetMin = new Vector2(4, 8); blueBox.offsetMax = new Vector2(-8, -8);
+        blueBox.anchorMin = new Vector2(0, 0); blueBox.anchorMax = new Vector2(0.32f, 1); blueBox.offsetMin = new Vector2(8, 8); blueBox.offsetMax = new Vector2(-4, -8);
 
         redScore = Label(redBox, "0", 70, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Fill(redScore.rectTransform); redScore.rectTransform.offsetMin = new Vector2(0, 18);
         blueScore = Label(blueBox, "0", 70, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Fill(blueScore.rectTransform); blueScore.rectTransform.offsetMin = new Vector2(0, 18);
@@ -283,8 +348,8 @@ public class GameUI : MonoBehaviour
 
         for (int i = 0; i < 2; i++)
         {
-            redDots[i] = Dot(b.transform, new Vector2(0.405f + i * 0.04f, 0.16f));
-            blueDots[i] = Dot(b.transform, new Vector2(0.595f - i * 0.04f, 0.16f));
+            blueDots[i] = Dot(b.transform, new Vector2(0.405f + i * 0.04f, 0.16f));
+            redDots[i] = Dot(b.transform, new Vector2(0.595f - i * 0.04f, 0.16f));
         }
 
         bannerText = Label(hud.transform, "", 110, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
@@ -294,8 +359,69 @@ public class GameUI : MonoBehaviour
         Fill(countText.rectTransform); countText.gameObject.AddComponent<Outline>().effectColor = new Color(0, 0, 0, 0.8f);
         countText.rectTransform.anchorMin = new Vector2(0, 0.3f); countText.rectTransform.anchorMax = new Vector2(1, 0.6f);
 
-        var hint = Label(hud.transform, "Esc: pausar", 22, new Color(1, 1, 1, 0.55f), TextAnchor.LowerRight);
-        Fill(hint.rectTransform); hint.rectTransform.offsetMax = new Vector2(-24, 0); hint.rectTransform.offsetMin = new Vector2(0, 16);
+        hudHint = Label(hud.transform, "Esc: pausar", 22, new Color(1, 1, 1, 0.55f), TextAnchor.LowerRight);
+        Fill(hudHint.rectTransform); hudHint.rectTransform.offsetMax = new Vector2(-24, 0); hudHint.rectTransform.offsetMin = new Vector2(0, 16);
+
+        for (int t = 0; t < 2; t++) chips[t] = BuildChip(t == 1);
+    }
+
+    ToolChip BuildChip(bool blue)
+    {
+        var c = new ToolChip();
+        var bg = Img(blue ? "Tool Chip Blue" : "Tool Chip Red", hud.transform, Bg, round);
+        c.go = bg.gameObject; c.rt = bg.rectTransform;
+        c.rt.pivot = Vector2.zero; c.rt.sizeDelta = new Vector2(380, 92);
+        var edge = Img("Team", bg.transform, blue ? MatchManager.BlueColor : MatchManager.RedColor, round).rectTransform;   // team strip on the left
+        edge.anchorMin = Vector2.zero; edge.anchorMax = new Vector2(0, 1); edge.offsetMin = new Vector2(8, 10); edge.offsetMax = new Vector2(16, -10);
+        c.name = Label(bg.transform, "", 30, Color.white, TextAnchor.UpperLeft, FontStyle.Bold); Fill(c.name.rectTransform);
+        c.name.rectTransform.offsetMin = new Vector2(30, 0); c.name.rectTransform.offsetMax = new Vector2(-16, -10);
+        c.status = Label(bg.transform, "", 24, Dim, TextAnchor.UpperRight, FontStyle.Bold); Fill(c.status.rectTransform);
+        c.status.rectTransform.offsetMin = new Vector2(30, 0); c.status.rectTransform.offsetMax = new Vector2(-18, -14);
+        var bar = Img("Bar", bg.transform, Panel2, round).rectTransform;
+        bar.anchorMin = Vector2.zero; bar.anchorMax = new Vector2(1, 0); bar.pivot = new Vector2(0.5f, 0); bar.offsetMin = new Vector2(30, 14); bar.offsetMax = new Vector2(-18, 30);
+        c.fill = Img("Fill", bar, Accent, round).rectTransform; Fill(c.fill);
+        return c;
+    }
+
+    // Which robot the local player drives on team t (null: that team has no local player).
+    RobotTools LocalTools(MatchManager.Team t)
+    {
+        bool local = NetSession.Online ? (t == MatchManager.Team.Blue) == NetSession.IsHost
+                   : t == MatchManager.Team.Blue || GameConfig.players == GameConfig.Players.Two;
+        if (!local) return null;
+        var team = mm.TeamRobots(t); if (team == null) return null;
+        var r = team[Mathf.Clamp(mm.HumanIndex(t), 0, team.Length - 1)];
+        return r ? r.GetComponent<RobotTools>() : null;
+    }
+
+    void UpdateChip(ToolChip c, MatchManager.Team team)
+    {
+        var tools = LocalTools(team);
+        bool show = tools && tools.spec && tools.Tool != RobotTool.None;
+        c.go.SetActive(show); if (!show) return;
+        // Bottom-left of that player's view (2P split screen: of their half).
+        var cam = tools.GetComponentInChildren<Camera>(true);
+        c.rt.anchorMin = c.rt.anchorMax = new Vector2(0, cam ? cam.rect.y : 0f);
+        c.rt.anchoredPosition = new Vector2(24, 20);
+
+        var tool = tools.Tool;
+        c.name.text = Tools.Name(tool).ToUpperInvariant();
+        float cd = tools.Cooldown;
+        if (cd > c.lastCd + 0.05f) c.total = cd;   // a fresh cooldown: its length is the bar's full width
+        c.lastCd = cd;
+        float ready = c.total > 0 ? 1f - Mathf.Clamp01(cd / c.total) : 1f;
+        bool remote = NetSession.IsClient;   // the host runs the tools; the joiner doesn't see their state
+        string s; Color col = Dim;
+        if (Tools.IsPassive(tool)) s = tool == RobotTool.Magnets ? "passivos" : "passiva";
+        else if (remote) s = "";
+        else if (tool == RobotTool.Claw && tools.Holding) { s = "DISCO PRESO"; col = Spark; ready = 1f; }
+        else if (cd > 0f) s = "RECARGA";
+        else if (tool == RobotTool.Claw) { s = "SEM DISCO"; ready = 0f; }
+        else { s = "PRONTO"; col = Accent; }
+        c.status.text = s; c.status.color = col;
+        c.fill.parent.gameObject.SetActive(!Tools.IsPassive(tool) && !remote);
+        c.fill.anchorMax = new Vector2(ready, 1);
+        c.fill.GetComponent<Image>().color = col == Spark ? Spark : cd > 0f ? Dim : Accent;
     }
 
     void BuildPause()
@@ -304,9 +430,10 @@ public class GameUI : MonoBehaviour
         var shade = Img("Shade", pause.transform, new Color(0, 0, 0, 0.55f)); Fill(shade.rectTransform);
         var panel = Img("Panel", pause.transform, Bg, round).rectTransform; panel.sizeDelta = new Vector2(620, 460);
         var col = Column("Col", panel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(560, 420), 22);
-        Size(Label(col, "PAUSADO", 70, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold), 560, 110);
+        pauseTitle = Label(col, "PAUSADO", 70, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Size(pauseTitle, 560, 110);
         Btn(col, "CONTINUAR", () => mm.TogglePause(), 420, 84, true);
-        Btn(col, "SAIR PARA O MENU", ToMenu, 420, 76, false, ghost: true);
+        btnQuitMenu = Btn(col, "SAIR PARA O MENU", ToMenu, 420, 76, false, ghost: true).gameObject;
+        btnLeaveMatch = Btn(col, "SAIR DA PARTIDA", LeaveMatchOnline, 420, 76, false, ghost: true).gameObject;   // online: the game doesn't stop
     }
 
     void BuildResult()
@@ -369,7 +496,8 @@ public class GameUI : MonoBehaviour
         if (NetSession.IsHost && NetSession.Instance) NetSession.Instance.SendConfig();
         if (robotsHint) robotsHint.text = NetSession.IsClient ? "Arena: " + ArenaTheme.Names[GameConfig.arena] + " · " + GameConfig.FormatName + " · aguardando o anfitrião começar…"
             : !ok ? "Um time passou do limite de peso: troque um robô mais pesado."
-            : GameConfig.players == GameConfig.Players.One ? "Ferramenta: Espaço ou Enter" : "Ferramenta: AZUL Espaço · VERMELHO Enter";
+            : GameConfig.players == GameConfig.Players.One ? "Espaço: usar a ferramenta (Trator e Ímã são passivos)"
+            : "Ferramenta: AZUL Espaço · VERMELHO Enter (Trator e Ímã são passivos)";
         bool tour = one && GameConfig.kind == GameConfig.Kind.Tournament;
         ladderText.gameObject.SetActive(tour);
         if (tour)
@@ -388,9 +516,11 @@ public class GameUI : MonoBehaviour
     {
         var s = mm.state;
         bool menu = s == MatchManager.State.Menu;
+        if ((menu || s == MatchManager.State.Result) && mm.OverlayOpen) mm.CloseOverlay();
         if (menu)
         {
-            if (NetSession.Online && NetSession.PeerConnected)
+            if (NetSession.LastDropReason != "") ShowDropReason();
+            else if (NetSession.Online && NetSession.PeerConnected)
             {
                 if (!setup.activeSelf && !robots.activeSelf)
                 {
@@ -402,9 +532,14 @@ public class GameUI : MonoBehaviour
         }
         else { title.SetActive(false); setup.SetActive(false); robots.SetActive(false); online.SetActive(false); }
         hud.SetActive(!menu);
-        pause.SetActive(s == MatchManager.State.Paused);
+        bool overlay = mm.OverlayOpen;   // online "pause": a menu over the running game
+        bool pauseWasOpen = pause.activeSelf;
+        pause.SetActive(s == MatchManager.State.Paused || overlay);
+        pauseTitle.text = overlay ? "MENU" : "PAUSADO";
+        btnQuitMenu.SetActive(!NetSession.Online); btnLeaveMatch.SetActive(NetSession.Online);
+        hudHint.text = NetSession.Online ? "Esc: menu" : "Esc: pausar";
         result.SetActive(s == MatchManager.State.Result);
-        if (s == MatchManager.State.Paused) Select(pause);
+        if (s == MatchManager.State.Paused || overlay && !pauseWasOpen) Select(pause);
         if (s == MatchManager.State.Result) { FillResult(); Select(result); }
         if (s == MatchManager.State.Countdown || s == MatchManager.State.Result || menu) { bannerUntil = 0; bannerText.text = ""; }
 
@@ -481,10 +616,26 @@ public class GameUI : MonoBehaviour
             float left = bannerUntil - Time.unscaledTime;
             if (left <= 0) bannerText.text = "";
             else { var c = bannerText.color; c.a = Mathf.Clamp01(left / 0.4f); bannerText.color = c; }
+
+            UpdateChip(chips[0], MatchManager.Team.Red); UpdateChip(chips[1], MatchManager.Team.Blue);
         }
-        if (setup.activeSelf && Input.GetKeyDown(KeyCode.Escape)) { setup.SetActive(false); title.SetActive(true); Select(title); }
-        else if (robots.activeSelf && Input.GetKeyDown(KeyCode.Escape) && !NetSession.IsClient) { robots.SetActive(false); setup.SetActive(true); RefreshSetup(); Select(setup); }
-        else if (online.activeSelf && Input.GetKeyDown(KeyCode.Escape) && !ipField.isFocused) { LeaveOnline(); online.SetActive(false); title.SetActive(true); Select(title); }
+        if (Input.GetKeyDown(KeyCode.Escape))
+        {
+            if (setup.activeSelf) BackFromSetup();
+            else if (robots.activeSelf) BackFromRobots();
+            else if (online.activeSelf && !ipField.isFocused) BackFromOnline();
+        }
+        if (Input.GetButtonDown(NavX) || Input.GetButtonDown(NavY) || Input.GetButtonDown("Submit")) RestoreSelection();
+    }
+
+    // A mouse click on empty space clears the selection; the next menu key brings it back.
+    void RestoreSelection()
+    {
+        var es = EventSystem.current; if (!es) return;
+        var cur = es.currentSelectedGameObject;
+        if (cur && cur.activeInHierarchy) return;
+        foreach (var screen in new[] { pause, result, robots, setup, online, title })
+            if (screen.activeSelf) { Select(screen); return; }
     }
 
     // ---- small UI kit ------------------------------------------------------------------------
@@ -510,9 +661,12 @@ public class GameUI : MonoBehaviour
         img.rectTransform.sizeDelta = new Vector2(w, h);
         var le = img.gameObject.AddComponent<LayoutElement>(); le.preferredWidth = w; le.preferredHeight = h;
         var b = img.gameObject.AddComponent<Button>();
-        var cb = b.colors; cb.normalColor = new Color(0.88f, 0.88f, 0.88f); cb.highlightedColor = Color.white; cb.selectedColor = Color.white;
-        cb.pressedColor = new Color(0.7f, 0.7f, 0.7f); cb.colorMultiplier = 1.15f; cb.fadeDuration = 0.08f; b.colors = cb;
+        var cb = b.colors; cb.normalColor = new Color(0.80f, 0.80f, 0.80f); cb.highlightedColor = Color.white; cb.selectedColor = Color.white;
+        cb.pressedColor = new Color(0.7f, 0.7f, 0.7f); cb.colorMultiplier = 1f; cb.fadeDuration = 0.08f; b.colors = cb;
         b.onClick.AddListener(() => onClick());
+        // Keyboard focus: a 4 px ring (white on the cyan primary button, Ciano Painel on the others).
+        var ring = img.gameObject.AddComponent<Outline>(); ring.effectColor = primary ? Color.white : Accent; ring.effectDistance = new Vector2(4, -4); ring.useGraphicAlpha = false;
+        img.gameObject.AddComponent<SelectionRing>().ring = ring; ring.enabled = false;
         var t = Label(img.transform, text, h > 70 ? 34 : 30, primary ? new Color(0.02f, 0.06f, 0.12f) : Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
         Fill(t.rectTransform);
         return b;
@@ -587,6 +741,7 @@ public class GameUI : MonoBehaviour
     {
         var es = EventSystem.current; if (!es) return;
         var b = screen.GetComponentInChildren<Button>();
+        es.SetSelectedGameObject(null);   // re-selecting the same button sends no select event, and its ring was hidden
         es.SetSelectedGameObject(b ? b.gameObject : null);
     }
 
