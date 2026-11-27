@@ -52,7 +52,10 @@ public class MatchManager : MonoBehaviour
     AudioSource music; float musicVolume = 0.7f;
     int lastBeep;
 
-    const float CountdownTime = 3f, GoalPauseTime = 2.2f, DecidingGoalPauseTime = 3.5f, PeriodBreakTime = 3.5f;
+    const float CountdownTime = 3f, GoalPauseTime = 2.2f, DecidingGoalPauseTime = 3.5f, PeriodBreakTime = 3.5f, AfterGoalBreakTime = 2.5f;
+    // After a period-winning goal the celebration already happened in the goal pause: a shorter break.
+    float periodBreak = PeriodBreakTime;
+    public float PeriodBreakLength => periodBreak;
     // A goal that wins the period (or the match) still gets its goal pause, a longer one; the period
     // ends when the pause does, so the buzzer and the period banner don't land on top of the horn.
     Team? pendingWinner; float goalPause = GoalPauseTime;
@@ -431,14 +434,14 @@ public class MatchManager : MonoBehaviour
                 SyncSeen();
                 if (stateTime >= goalPause)
                 {
-                    if (pendingWinner is Team w) { pendingWinner = null; EndPeriod(w); }
+                    if (pendingWinner is Team w) { pendingWinner = null; periodBreak = AfterGoalBreakTime; EndPeriod(w); }
                     else Kickoff();
                 }
                 break;
 
             case State.PeriodBreak:
                 SyncSeen();
-                if (stateTime >= PeriodBreakTime) NextPeriod();
+                if (stateTime >= periodBreak) NextPeriod();
                 break;
 
             case State.Result:
@@ -474,6 +477,7 @@ public class MatchManager : MonoBehaviour
             Kickoff();
             return;
         }
+        periodBreak = PeriodBreakTime;
         EndPeriod(r > b ? Team.Red : Team.Blue);
     }
 

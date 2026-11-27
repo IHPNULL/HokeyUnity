@@ -9,7 +9,9 @@ public class RobotTools : MonoBehaviour
     public RobotTool Tool => spec ? spec.tool : RobotTool.None;
     public float Cooldown => Mathf.Max(0f, readyAt - Time.time);
     public bool Holding { get; private set; }      // Claw: puck in the cradle
-    public int Uses { get; private set; }          // for tests
+    public int Uses { get; private set; }
+    public int Grabs { get; private set; }         // Claw: catches (for tests)
+    float heldAt = -10f;          // for tests
 
     [System.NonSerialized] public Vector3 originalScale; [System.NonSerialized] public bool originalSet;   // RobotLoadout
     [System.NonSerialized] public Transform kickPlate;
@@ -19,7 +21,7 @@ public class RobotTools : MonoBehaviour
     bool lastAction; float readyAt, kickAnimUntil, releasedAt = -10f;
     Vector3 plateRest;
 
-    const float BoostTime = 0.7f, BoostCooldown = 3f, KickCooldown = 1f, KickMissCooldown = 0.25f, ClawCooldown = 0.6f;
+    const float BoostTime = 0.7f, BoostCooldown = 3f, KickCooldown = 1f, KickMissCooldown = 0.4f, ClawCooldown = 0.6f;
 
     public void Setup(RobotSpec s)
     {
@@ -110,7 +112,8 @@ public class RobotTools : MonoBehaviour
         float spin = Mathf.Abs(mover.Vertical) * mostradado.rotaao * mover.turnMul;   // deg per 50 Hz step
         bool slip = (pv - rv).magnitude > 1100f || spin > 7.5f || rv.magnitude < 120f;
         if (!inside || slip) { Holding = false; return; }
-        Holding = true;
+        if (!Holding && Time.time - heldAt > 0.4f) { Grabs++; GameSfxHook.Grab?.Invoke(p.position); }   // a fresh catch, not a flicker
+        Holding = true; heldAt = Time.time;
         // Pull the puck to the cradle spot (just ahead of the body front) and carry it.
         Vector3 spot = Local(0f, CradleY); spot.y = p.position.y;
         Vector3 want = rv + Vector3.ClampMagnitude((spot - p.position) * 10f, 300f);
@@ -131,4 +134,4 @@ public class RobotTools : MonoBehaviour
 }
 
 // Optional sound hook (GameSfx sets it) so the tool code doesn't depend on the audio code.
-public static class GameSfxHook { public static System.Action<Vector3> Kick, Whiff; }
+public static class GameSfxHook { public static System.Action<Vector3> Kick, Whiff, Grab; }

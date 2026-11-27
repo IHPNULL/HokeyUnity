@@ -358,6 +358,15 @@ public class MatchTest
         Assert.GreaterOrEqual(banner, 1.5f, "goal banner shown");
         Assert.AreEqual(matchPoint ? "Result" : "PeriodBreak", State);
         Assert.AreEqual(before + 1, mm.periodsBlue);
+        if (!matchPoint)
+        {
+            // The celebration already happened: a shorter break before the next period.
+            Assert.AreEqual(2.5f, mm.PeriodBreakLength, 1e-4f);
+            float brk = 0; while (State == "PeriodBreak" && brk < 10f) { brk = mm.stateTime; yield return null; }
+            Debug.Log($"PROBE period break after a goal: {brk:F2}s");
+            Assert.AreEqual("Countdown", State);
+            Assert.Less(brk, 2.8f, "period break after a deciding goal");
+        }
         mm.QuitToMenu();
     }
 
