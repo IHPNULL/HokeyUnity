@@ -91,8 +91,8 @@ public class GameUI : MonoBehaviour
         shade.rectTransform.anchorMax = new Vector2(0.48f, 1f);
 
         var col = Column("Col", title.transform, new Vector2(0.06f, 0.5f), new Vector2(0f, 0.5f), new Vector2(720, 760), 26);
-        // Name as text until the PUCKBOTS logo image lands (Brand/images/logo/puckbots/).
-        var t = Label(col, "PUCK<color=#21D4ED>BOTS</color>", 120, Color.white, TextAnchor.MiddleLeft, FontStyle.Bold); Size(t, 720, 150);
+        // Name as text until the PUCKBOTS logo image lands (Brand/images/logo/puckbots/). One word, one color (brand guide).
+        var t = Label(col, "PUCKBOTS", 120, Color.white, TextAnchor.MiddleLeft, FontStyle.Bold); Size(t, 720, 150);
         var sub = Label(col, "Hóquei de robôs", 36, Dim, TextAnchor.MiddleLeft); Size(sub, 720, 60);
         var rule = Label(col, "Vença 2 de 3 períodos.", 26, Dim, TextAnchor.MiddleLeft); Size(rule, 720, 40);
         Spacer(col, 30);

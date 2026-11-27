@@ -14,8 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::RobotSpec
   id: omega
   displayName: "\xD4mega"
-  description: "Equilibrado. A garra segura o disco no bolso da frente; Espa\xE7o/Enter
-    chuta."
+  description: "Equilibrado. A garra segura o disco no bolso da frente e solta um chute."
   order: 0
   accent: {r: 0.95, g: 0.95, b: 0.95, a: 1}
   speed: 1
