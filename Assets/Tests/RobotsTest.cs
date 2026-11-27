@@ -1,6 +1,5 @@
 using System.Collections;
 using System.Linq;
-using System.Reflection;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -10,50 +9,37 @@ using UnityEngine.TestTools;
 public class RobotsTest
 {
     static GameObject Find(string name) => Resources.FindObjectsOfTypeAll<GameObject>().First(g => g.name == name && g.scene.IsValid());
-    static System.Type T(string n) => System.Type.GetType(n + ", Puckbots");
-    const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
-    static Vector3 W(float x, float z, float y = 0f) => (Vector3)System.Type.GetType("Rink, Puckbots").GetMethod("W").Invoke(null, new object[] { x, z, y });   // scene -> stretched rink
-    static float Rk(string p) => (float)System.Type.GetType("Rink, Puckbots").GetProperty(p).GetValue(null);
+    static Vector3 W(float x, float z, float y = 0f) => Rink.W(x, z, y);   // scene -> stretched rink
 
+    MatchManager mm;
+    string State => mm.state.ToString();
+    static string[] Picks(bool blue) => GameConfig.Robots(blue);
 
-    object mm;
-    void Call(string m, params object[] a) => mm.GetType().GetMethod(m, All).Invoke(mm, a);
-    string State => mm.GetType().GetProperty("state").GetValue(mm).ToString();
-    static object Get(object o, string p) => o.GetType().GetProperty(p, All)?.GetValue(o) ?? o.GetType().GetField(p, All).GetValue(o);
-
-    static void Cfg(string field, object value)
-    {
-        var f = T("GameConfig").GetField(field, All);
-        f.SetValue(null, value is string s && f.FieldType.IsEnum ? System.Enum.Parse(f.FieldType, s) : value);
-    }
-    static string[] Picks(bool blue) => (string[])T("GameConfig").GetField(blue ? "blueRobots" : "redRobots").GetValue(null);
-
-    IEnumerator Load(string players = "Two", string format = "OneVsOne")
+    IEnumerator Load(GameConfig.Players players = GameConfig.Players.Two, GameConfig.Format format = GameConfig.Format.OneVsOne)
     {
         Time.timeScale = 1f;
-        Cfg("format", format); Cfg("players", players); Cfg("kind", "QuickMatch"); Cfg("arena", 0);
-        Cfg("blueRobots", new[] { "omega", "faisca", "trator" }); Cfg("redRobots", new[] { "omega", "canhao", "ima" });
+        GameConfig.format = format; GameConfig.players = players; GameConfig.kind = GameConfig.Kind.QuickMatch; GameConfig.arena = 0;
+        GameConfig.blueRobots = new[] { "omega", "faisca", "trator" }; GameConfig.redRobots = new[] { "omega", "canhao", "ima" };
         SceneManager.LoadScene("MENU");
         yield return null; yield return null;
-        mm = T("MatchManager").GetProperty("Instance").GetValue(null);
+        mm = MatchManager.Instance;
     }
 
     IEnumerator StartAndPlay()
     {
-        Call("StartMatch");
+        mm.StartMatch();
         float t = 0; while (State != "Playing" && t < 5) { t += Time.deltaTime; yield return null; }
         Assert.AreEqual("Playing", State);
     }
 
-    Component Tools(GameObject r) => r.GetComponent(T("RobotTools"));
-    void Trigger(GameObject r) { var c = Tools(r); c.GetType().GetMethod("Trigger").Invoke(c, null); }
+    static RobotTools Tools(GameObject r) => r.GetComponent<RobotTools>();
+    static void Trigger(GameObject r) => Tools(r).Trigger();
 
     // Puck at the robot's cradle spot (the pocket between the arms).
     static void PuckInPocket(GameObject robot, Rigidbody prb)
     {
         var rb = robot.GetComponent<Rigidbody>();
-        var tools = robot.GetComponent(T("RobotTools"));
-        float y = (float)tools.GetType().GetProperty("CradleY").GetValue(tools);
+        float y = robot.GetComponent<RobotTools>().CradleY;
         var spot = rb.position + rb.rotation * Vector3.Scale(new Vector3(0, y, 0), robot.transform.lossyScale);
         prb.position = new Vector3(spot.x, prb.position.y, spot.z); prb.linearVelocity = Vector3.zero;
     }
@@ -62,26 +48,26 @@ public class RobotsTest
     public IEnumerator CatalogHasRobotsCoveringEveryTool()
     {
         yield return Load();
-        var all = (System.Array)T("RobotCatalog").GetProperty("All").GetValue(null);
+        var all = RobotCatalog.All;
         Assert.GreaterOrEqual(all.Length, 5);
-        var tools = all.Cast<object>().Select(r => Get(r, "tool").ToString()).ToList();
+        var tools = all.Select(r => r.tool.ToString()).ToList();
         foreach (var t in new[] { "Claw", "Booster", "Plow", "Kicker", "Magnets" }) Assert.Contains(t, tools, "robot with " + t);
-        Assert.AreEqual(all.Length, all.Cast<object>().Select(r => (string)Get(r, "id")).Distinct().Count(), "unique ids");
+        Assert.AreEqual(all.Length, all.Select(r => r.id).Distinct().Count(), "unique ids");
     }
 
     [UnityTest]
     public IEnumerator LoadoutChangesMassSizeStatsAndTool()
     {
         yield return Load();
-        var blue = Find("Unidadeazul"); var rb = blue.GetComponent<Rigidbody>(); var m = blue.GetComponent(T("moverp1"));
-        Picks(true)[0] = "trator"; Call("ApplyLoadouts"); yield return null;
+        var blue = Find("Unidadeazul"); var rb = blue.GetComponent<Rigidbody>(); var m = blue.GetComponent<moverp1>();
+        Picks(true)[0] = "trator"; mm.ApplyLoadouts(); yield return null;
         Assert.AreEqual(13f, rb.mass, 0.01f);
         Assert.AreEqual(125f, blue.transform.lossyScale.x, 0.5f);
-        Assert.AreEqual(0.8f, (float)Get(m, "speedMul"), 0.001f);
+        Assert.AreEqual(0.8f, m.speedMul, 0.001f);
         var blade = Part("Unidadeazul", "Blade");
         Assert.IsNotNull(blade, "plow blade"); Assert.IsNotNull(Part("Unidadeazul", "Blade Collider").GetComponent<Collider>(), "blade is solid");
 
-        Picks(true)[0] = "omega"; Call("ApplyLoadouts"); yield return null;
+        Picks(true)[0] = "omega"; mm.ApplyLoadouts(); yield return null;
         Assert.AreEqual(8f, rb.mass, 0.01f);
         Assert.AreEqual(100f, blue.transform.lossyScale.x, 0.5f);
         Assert.IsNull(Part("Unidadeazul", "Blade"), "old tool removed");
@@ -104,9 +90,9 @@ public class RobotsTest
         Debug.Log($"PROBE kick: puck speed {v.magnitude:F0} along nose {Vector3.Dot(v.normalized, fwd):F2}");
         Assert.Greater(v.magnitude, 1500f, "kick speed");
         Assert.Greater(Vector3.Dot(v.normalized, fwd), 0.9f, "kicked out of the nose");
-        Assert.AreEqual(1, (int)Get(Tools(blue), "Uses"));
+        Assert.AreEqual(1, Tools(blue).Uses);
         Trigger(blue);
-        Assert.AreEqual(1, (int)Get(Tools(blue), "Uses"), "kicker cooldown");
+        Assert.AreEqual(1, Tools(blue).Uses, "kicker cooldown");
     }
 
     [UnityTest]
@@ -115,17 +101,17 @@ public class RobotsTest
         yield return Load();
         Picks(true)[0] = "faisca";
         yield return StartAndPlay();
-        var blue = Find("Unidadeazul"); var rb = blue.GetComponent<Rigidbody>(); var m = blue.GetComponent(T("moverp1"));
+        var blue = Find("Unidadeazul"); var rb = blue.GetComponent<Rigidbody>(); var m = blue.GetComponent<moverp1>();
         Trigger(blue);
-        Assert.IsTrue((bool)Get(m, "Boosting"));
+        Assert.IsTrue(m.Boosting);
         rb.position = new Vector3(rb.position.x, rb.position.y, 150f);   // clear lane (the puck sits at center)
         float peak = 0;
         for (int i = 0; i < 30; i++) { yield return new WaitForFixedUpdate(); var v = rb.linearVelocity; v.y = 0; peak = Mathf.Max(peak, v.magnitude); }
-        float top = (float)T("mostradado").GetField("speed").GetValue(null) * 1.25f;
+        float top = mostradado.speed * 1.25f;
         Debug.Log($"PROBE boost: peak {peak:F0} (normal top {top:F0})");
         Assert.Greater(peak, top * 1.2f, "faster than its normal top speed");
         yield return new WaitForSeconds(0.4f);
-        Assert.IsFalse((bool)Get(m, "Boosting"), "burst ends");
+        Assert.IsFalse(m.Boosting, "burst ends");
     }
 
     [UnityTest]
@@ -135,21 +121,21 @@ public class RobotsTest
         Picks(true)[0] = "omega";
         yield return StartAndPlay();
         var blue = Find("Unidadeazul"); var rb = blue.GetComponent<Rigidbody>(); var prb = Find("PUCK").GetComponent<Rigidbody>();
-        ((Behaviour)blue.GetComponent(T("moverp1"))).enabled = false;   // stand in for a player driving straight
+        blue.GetComponent<moverp1>().enabled = false;   // stand in for a player driving straight
         rb.position = new Vector3(200, rb.position.y, 400);
         yield return new WaitForFixedUpdate();
         PuckInPocket(blue, prb);
         var fwd = -blue.transform.up; fwd.y = 0; fwd.Normalize();
         for (int i = 0; i < 50; i++) { rb.linearVelocity = fwd * 700f; yield return new WaitForFixedUpdate(); }
         var rel = prb.position - rb.position; rel.y = 0;
-        Debug.Log($"PROBE claw: puck {rel.magnitude:F0} from robot center after 1 s at 700, holding={Get(Tools(blue), "Holding")}");
-        Assert.IsTrue((bool)Get(Tools(blue), "Holding"), "puck held");
+        Debug.Log($"PROBE claw: puck {rel.magnitude:F0} from robot center after 1 s at 700, holding={Tools(blue).Holding}");
+        Assert.IsTrue(Tools(blue).Holding, "puck held");
         Assert.Less(rel.magnitude, 80f, "puck carried in the pocket");
         Trigger(blue);
         yield return new WaitForFixedUpdate();
         var v = prb.linearVelocity; v.y = 0;
         Assert.Greater(Vector3.Dot(v, fwd), 1300f, "claw shot");
-        Assert.IsFalse((bool)Get(Tools(blue), "Holding"));
+        Assert.IsFalse(Tools(blue).Holding);
     }
 
     // The pocket only takes half the puck: drive nose-first into it, then turn, and the puck rolls
@@ -161,15 +147,15 @@ public class RobotsTest
         Picks(true)[0] = "faisca";
         yield return StartAndPlay();
         var blue = Find("Unidadeazul"); var rb = blue.GetComponent<Rigidbody>(); var prb = Find("PUCK").GetComponent<Rigidbody>();
-        ((Behaviour)blue.GetComponent(T("moverp1"))).enabled = false;
+        blue.GetComponent<moverp1>().enabled = false;
         Find("unidadeverm").SetActive(false);
         rb.position = new Vector3(200, rb.position.y, 400);
         yield return new WaitForFixedUpdate();
         var fwd = -blue.transform.up; fwd.y = 0; fwd.Normalize();
         var start = rb.position + fwd * 260f;
         prb.position = new Vector3(start.x, prb.position.y, start.z); prb.linearVelocity = Vector3.zero; prb.angularVelocity = Vector3.zero;
-        var tools = Tools(blue); var inPocket = tools.GetType().GetMethod("InPocket");
-        bool In() => (bool)inPocket.Invoke(tools, new object[] { prb.position, 1f });
+        var tools = Tools(blue);
+        bool In() => tools.InPocket(prb.position, 1f);
         // Push it gently (no bounce away) along the nose, then turn hard while still driving.
         for (int i = 0; i < 30; i++) { fwd = -blue.transform.up; fwd.y = 0; rb.linearVelocity = fwd.normalized * 350f; yield return new WaitForFixedUpdate(); }
         int held = 0;
@@ -189,9 +175,9 @@ public class RobotsTest
     [UnityTest]
     public IEnumerator HeavyTeamOverBudgetCannotStart()
     {
-        yield return Load("One", "ThreeVsThree");
-        Cfg("blueRobots", new[] { "trator", "trator", "trator" });
-        Assert.IsFalse((bool)T("GameConfig").GetMethod("WithinBudget").Invoke(null, new object[] { true }));
+        yield return Load(GameConfig.Players.One, GameConfig.Format.ThreeVsThree);
+        GameConfig.blueRobots = new[] { "trator", "trator", "trator" };
+        Assert.IsFalse(GameConfig.WithinBudget(true));
         Find("1 JOGADOR Button").GetComponent<UnityEngine.UI.Button>().onClick.Invoke(); yield return null;
         Find("JOGAR Button").GetComponent<UnityEngine.UI.Button>().onClick.Invoke(); yield return null;
         Assert.IsTrue(Find("Robots").activeInHierarchy, "robot screen");
@@ -216,20 +202,20 @@ public class RobotsTest
     [UnityTest]
     public IEnumerator AIUsesItsKickerAndScores()
     {
-        yield return Load("One");
-        Cfg("difficulty", "Medium"); Cfg("goalsPerPeriod", 5); Cfg("minutesPerPeriod", 5);
+        yield return Load(GameConfig.Players.One);
+        GameConfig.difficulty = GameConfig.Difficulty.Medium; GameConfig.goalsPerPeriod = 5; GameConfig.minutesPerPeriod = 5;
         Picks(false)[0] = "canhao";
         yield return StartAndPlay();
         var red = Find("unidadeverm"); var blue = Find("Unidadeazul");
-        ((Behaviour)blue.GetComponent(T("moverp1"))).enabled = false;
+        blue.GetComponent<moverp1>().enabled = false;
         var brb = blue.GetComponent<Rigidbody>(); brb.position = W(600, 850, brb.position.y);
         Time.timeScale = 3f;
-        float t = 0; int score() => (int)T("marcadorverm").GetField("pontosverm").GetValue(null);
+        float t = 0; int score() => marcadorverm.pontosverm;
         while (score() == 0 && t < 90f) { t += Time.deltaTime; yield return null; }
         Time.timeScale = 1f;
-        Debug.Log($"PROBE AI kicker: scored after {t:F1}s, kicks {Get(Tools(red), "Uses")}");
+        Debug.Log($"PROBE AI kicker: scored after {t:F1}s, kicks {Tools(red).Uses}");
         Assert.Greater(score(), 0, "AI with a kicker scores");
-        Assert.Greater((int)Get(Tools(red), "Uses"), 0, "AI used the kicker");
+        Assert.Greater(Tools(red).Uses, 0, "AI used the kicker");
     }
 
     static Transform Part(string robot, string part) => Find(robot).transform.Find("Loadout").GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == part);
@@ -237,8 +223,8 @@ public class RobotsTest
     [UnityTest]
     public IEnumerator DetailsBodyworkNumbersWheelsAndPaint()
     {
-        yield return Load("Two", "ThreeVsThree");
-        Call("ApplyLoadouts"); yield return null;
+        yield return Load(GameConfig.Players.Two, GameConfig.Format.ThreeVsThree);
+        mm.ApplyLoadouts(); yield return null;
         Assert.IsNotNull(Part("Unidadeazul", "Claw Piston"), "Ômega claw pistons");
         Assert.IsNotNull(Part("Unidadeazul 2", "Fin"), "Faísca fin"); Assert.IsNotNull(Part("Unidadeazul 2", "Spoiler"), "Faísca spoiler");
         Assert.IsNotNull(Part("Unidadeazul 3", "Armor Plate"), "Trator armor"); Assert.IsNotNull(Part("Unidadeazul 3", "Roll Bar"), "Trator roll bar");
@@ -255,18 +241,18 @@ public class RobotsTest
         // Wheels roll while driving.
         yield return StartAndPlay();
         var blue = Find("Unidadeazul"); var rb = blue.GetComponent<Rigidbody>();
-        ((Behaviour)blue.GetComponent(T("moverp1"))).enabled = false;
-        var fx = blue.GetComponent(T("RobotFx"));
-        float a0 = (float)Get(fx, "WheelAngle");
+        blue.GetComponent<moverp1>().enabled = false;
+        var fx = blue.GetComponent<RobotFx>();
+        float a0 = fx.WheelAngle;
         var fwd = -blue.transform.up; fwd.y = 0; fwd.Normalize();
         for (int i = 0; i < 25; i++) { rb.linearVelocity = fwd * 800f; yield return new WaitForFixedUpdate(); }
-        float a1 = (float)Get(fx, "WheelAngle");
+        float a1 = fx.WheelAngle;
         Debug.Log($"PROBE wheels: rolled {a1 - a0:F0} deg in 0.5 s at 800");
         Assert.Greater(Mathf.Abs(a1 - a0), 300f, "wheels spin with speed");
 
         // Hard stop: the body dives forward.
         float maxPitch = 0;
-        for (int i = 0; i < 20; i++) { rb.linearVelocity = Vector3.zero; yield return null; maxPitch = Mathf.Max(maxPitch, ((Vector2)Get(fx, "Tilt")).x); }
+        for (int i = 0; i < 20; i++) { rb.linearVelocity = Vector3.zero; yield return null; maxPitch = Mathf.Max(maxPitch, fx.Tilt.x); }
         Debug.Log($"PROBE tilt: nose dive {maxPitch:F1} deg on a hard stop");
         Assert.Greater(maxPitch, 2f, "body tilts on braking");
     }
@@ -284,7 +270,7 @@ public class RobotsTest
         yield return new WaitForFixedUpdate();
         brb.linearVelocity = new Vector3(0, 0, 1600);
         int sparks = 0;
-        for (int i = 0; i < 40 && sparks == 0; i++) { yield return null; sparks = (int)T("FxPool").GetProperty("SparkCount").GetValue(null); }
+        for (int i = 0; i < 40 && sparks == 0; i++) { yield return null; sparks = FxPool.SparkCount; }
         Debug.Log("PROBE sparks: " + sparks);
         Assert.Greater(sparks, 0, "robot crash throws sparks");
 
@@ -301,9 +287,9 @@ public class RobotsTest
     {
         var dir = System.Environment.GetEnvironmentVariable("PROBE_DIR");
         if (dir == null) { Assert.Pass("no PROBE_DIR"); yield break; }
-        yield return Load("Two", "ThreeVsThree");
-        Cfg("redRobots", new[] { "canhao", "ima", "omega" });
-        Call("ApplyLoadouts"); yield return null;
+        yield return Load(GameConfig.Players.Two, GameConfig.Format.ThreeVsThree);
+        GameConfig.redRobots = new[] { "canhao", "ima", "omega" };
+        mm.ApplyLoadouts(); yield return null;
         Find("UI Canvas").SetActive(false);
         var names = new[] { "Unidadeazul", "Unidadeazul 2", "Unidadeazul 3", "unidadeverm", "unidadeverm 2" };
         for (int i = 0; i < names.Length; i++)
