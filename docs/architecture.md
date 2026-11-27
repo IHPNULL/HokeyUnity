@@ -111,6 +111,13 @@ All screens are built in code with uGUI: title, setup, robot select, online, HUD
 result. They scale with a `CanvasScaler`. The text uses Unity's built-in `LegacyRuntime.ttf` font,
 and the rounded sprites are generated at runtime.
 
+Menus move with the arrows or WASD and submit with Enter or Space. They read their own Input
+Manager axes, `UI Horizontal` and `UI Vertical`, because `Horizontal` and `Vertical` drive the
+robots. `SelectionRing` shows an outline on the focused button. Online, Esc opens the pause panel
+as a menu over the running match (`MatchManager.OverlayOpen`), so time doesn't stop for the other
+player. When the other player leaves, the menu opens on the online screen and shows the reason
+(`NetSession.LastDropReason`).
+
 ## Audio
 
 Sound effects are synthesized at startup, with no audio files. `GameSfx` makes the horn, buzzer and
@@ -129,4 +136,5 @@ comes from the scene's `Audio Source`.
 | `ImpactSoundTest` | Puck hits and robot crashes make sounds |
 | `CrowdTest` | Crowd fills the stands and cheers for the scorer |
 | `NetTest` | Hosting opens the port, online screen, a bad IP is refused |
+| `UITest` | Menu axes and focus ring, title name, robot select tool lines, HUD tool chip and team order, online pause menu, leaving and drop reasons |
 | `InputBackendTest` | The legacy Input Manager is enabled (will change with the new Input System) |

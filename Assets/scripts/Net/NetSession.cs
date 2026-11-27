@@ -22,9 +22,10 @@ public class NetSession : MonoBehaviour
 
     public const ushort Port = 7777;
     public static string Status = "";
+    public static string LastDropReason = "";   // set when the other player left or the link dropped; the menu shows it on the online screen
     public static string JoinCode { get; private set; } = "";   // host via Relay: share this
     public static bool Busy { get; private set; }               // signing in / allocating
-    public static bool PeerConnected { get; private set; }   // host: a player joined / client: connected to the host
+    public static bool PeerConnected { get; internal set; }   // host: a player joined / client: connected to the host
     public static int SnapshotsReceived { get; private set; }
     public static event Action Changed;                       // UI refresh
 
@@ -161,7 +162,7 @@ public class NetSession : MonoBehaviour
     {
         if (nm && (nm.IsListening || nm.ShutdownInProgress)) nm.Shutdown();
         bool wasClient = IsClient;
-        role = Role.Offline; PeerConnected = false; clientInMatch = false; SnapshotsReceived = 0; JoinCode = "";
+        role = Role.Offline; PeerConnected = false; clientInMatch = false; SnapshotsReceived = 0; JoinCode = ""; LastDropReason = "";
         if (wasClient && MatchManager.Instance) MatchManager.Instance.SetRemoteView(false);
         Changed?.Invoke();
     }
@@ -180,27 +181,31 @@ public class NetSession : MonoBehaviour
     {
         if (IsHost && id != NetworkManager.ServerClientId)
         {
-            peer = id; PeerConnected = true; Status = "Jogador conectado";
+            peer = id; PeerConnected = true; LastDropReason = ""; Status = "Jogador conectado";
             SendConfig();
         }
         else if (IsClient && id == nm.LocalClientId) { PeerConnected = true; Status = "Conectado! Escolha seus robôs (VERMELHO)."; SendPicks(); }
         Changed?.Invoke();
     }
 
-    void OnDisconnected(ulong id)
+    internal void OnDisconnected(ulong id)
     {
         if (IsHost && id == peer)
         {
-            PeerConnected = false; Status = "O outro jogador saiu. Aguardando…";
+            // Still hosting: the same code (or IP) takes a new player.
+            PeerConnected = false;
+            Status = LastDropReason = "O outro jogador saiu. " + (JoinCode != "" ? "Seu código continua valendo: " + JoinCode : "Seu IP continua valendo: " + LocalIP());
             var mm = MatchManager.Instance;
-            if (mm && mm.state != MatchManager.State.Menu) { mm.QuitToMenu(); mm.RaiseBanner("O OUTRO JOGADOR SAIU", Color.white); }
+            if (mm && mm.state != MatchManager.State.Menu) mm.QuitToMenu();   // the menu shows the reason on the online screen
             Changed?.Invoke();
         }
         else if (IsClient)
         {
-            string reason = nm.DisconnectReason;
+            string reason = nm.DisconnectReason; bool wasConnected = PeerConnected;
             Shutdown();
-            Status = string.IsNullOrEmpty(reason) ? "Conexão com o anfitrião perdida" : reason;
+            Status = LastDropReason = !string.IsNullOrEmpty(reason) ? reason
+                : wasConnected ? "O anfitrião saiu da partida. Entre de novo com um código novo."
+                : "Não deu para conectar. Confira o código ou o IP e tente de novo.";
             var mm = MatchManager.Instance; if (mm) mm.QuitToMenu();
             Changed?.Invoke();
         }
@@ -369,6 +374,7 @@ public class NetSession : MonoBehaviour
         float drive = Mathf.Clamp(Input.GetAxis("Horizontal") + Input.GetAxis("Horizontal2"), -1, 1);
         float turn = Mathf.Clamp(Input.GetAxis("Vertical") + Input.GetAxis("Vertical2"), -1, 1);
         bool action = Input.GetKey(KeyCode.Space) || Input.GetKey(KeyCode.Return) || Input.GetKey(KeyCode.KeypadEnter);
+        if (KeyboardRobotInput.MenuHasKeys) { drive = turn = 0f; action = false; }   // the menu is open
         if (TestInput != null) { var ti = TestInput(); drive = ti.x; turn = ti.y; }
         using var w = new FastBufferWriter(32, Allocator.Temp);
         w.WriteValueSafe(drive); w.WriteValueSafe(turn); w.WriteValueSafe(action); w.WriteValueSafe(switchCount);

@@ -84,8 +84,9 @@ public class MatchTest
         yield return WaitState("GoalPause", 1);
         yield return WaitState("Playing", 8);
         Blue(); yield return null;
+        Assert.AreEqual("GoalPause", State, "a period-winning goal gets its goal pause first");
+        yield return WaitState("PeriodBreak", 5);
         Assert.AreEqual(1, mm.periodsBlue, "blue won period 1");
-        yield return WaitState("PeriodBreak", 1);
         yield return WaitState("Playing", 10);
         Assert.AreEqual(2, mm.period);
         Assert.AreEqual(0, mm.GoalsBlue, "period score resets");
@@ -100,6 +101,7 @@ public class MatchTest
         Assert.IsTrue(mm.suddenDeath, "tie at time -> sudden death");
         yield return WaitState("Playing", 8);
         Red(); yield return null;
+        yield return WaitState("PeriodBreak", 5);
         Assert.AreEqual(1, mm.periodsRed, "sudden-death goal wins the period");
         yield return WaitState("Playing", 10);
         Assert.AreEqual(3, mm.period);
@@ -304,10 +306,10 @@ public class MatchTest
         Assert.AreEqual("Easy", GameConfig.difficulty.ToString());
         for (int period = 0; period < 2; period++)
         {
-            yield return WaitState("Playing", 10);
+            yield return WaitState("Playing", 15);   // a deciding goal: 3.5 s pause + 3.5 s break + 3 s countdown
             Blue(); yield return null;
         }
-        yield return WaitState("Result", 2);
+        yield return WaitState("Result", 6);
         Assert.IsTrue(mm.TournamentNextAvailable, "next match offered after a win");
         Assert.IsTrue(Find("PRÓXIMA PARTIDA Button").activeInHierarchy);
         mm.NextTournamentMatch();
@@ -318,5 +320,211 @@ public class MatchTest
         mm.QuitToMenu();
         GameConfig.kind = GameConfig.Kind.QuickMatch; GameConfig.stage = 0;
         ArenaTheme.Apply(0);
+    }
+
+    static string BannerText() => Object.FindAnyObjectByType<GameUI>().BannerText;
+
+    // G1: the goal that wins a period (or the match) still gets a long goal pause with its banner,
+    // and only then the period break or the result screen.
+    [UnityTest]
+    public IEnumerator DecidingGoalGetsItsGoalPause([Values(false, true)] bool matchPoint)
+    {
+        yield return Load();
+        GameConfig.players = GameConfig.Players.Two; GameConfig.kind = GameConfig.Kind.QuickMatch; GameConfig.goalsPerPeriod = 1; GameConfig.minutesPerPeriod = 5;
+        mm.StartMatch();
+        yield return WaitState("Playing", 5);
+        if (matchPoint)
+        {
+            // Blue takes period 1, so the next blue goal wins the match.
+            Blue(); yield return null;
+            yield return WaitState("PeriodBreak", 5);
+            yield return WaitState("Playing", 10);
+        }
+        int before = mm.periodsBlue;
+        Assert.AreEqual(matchPoint ? 1 : 0, before);
+
+        Blue(); yield return null;   // with goalsPerPeriod = 1, every goal decides the period
+        Assert.AreEqual("GoalPause", State, "deciding goal enters GoalPause first");
+        float pause = 0, banner = 0;
+        while (State == "GoalPause" && pause < 10f)
+        {
+            pause = mm.stateTime;
+            if (BannerText() == "GOL DO AZUL!") banner += Time.deltaTime;
+            Assert.AreEqual(before, mm.periodsBlue, "period not ended during the pause");
+            yield return null;
+        }
+        Debug.Log($"PROBE deciding goal (match point {matchPoint}): pause {pause:F2}s, banner {banner:F2}s, then {State}");
+        Assert.GreaterOrEqual(pause, 3f, "deciding goal pause");
+        Assert.GreaterOrEqual(banner, 1.5f, "goal banner shown");
+        Assert.AreEqual(matchPoint ? "Result" : "PeriodBreak", State);
+        Assert.AreEqual(before + 1, mm.periodsBlue);
+        if (!matchPoint)
+        {
+            // The celebration already happened: a shorter break before the next period.
+            Assert.AreEqual(2.5f, mm.PeriodBreakLength, 1e-4f);
+            float brk = 0; while (State == "PeriodBreak" && brk < 10f) { brk = mm.stateTime; yield return null; }
+            Debug.Log($"PROBE period break after a goal: {brk:F2}s");
+            Assert.AreEqual("Countdown", State);
+            Assert.Less(brk, 2.8f, "period break after a deciding goal");
+        }
+        mm.QuitToMenu();
+    }
+
+    // G1: the MORTE SÚBITA! banner survives the switch to the countdown.
+    [UnityTest]
+    public IEnumerator SuddenDeathBannerShowsDuringCountdown()
+    {
+        yield return Load();
+        GameConfig.players = GameConfig.Players.Two; GameConfig.kind = GameConfig.Kind.QuickMatch; GameConfig.goalsPerPeriod = 3; GameConfig.minutesPerPeriod = 5;
+        mm.StartMatch();
+        yield return WaitState("Playing", 5);
+        mm.SetClock(0.001f);
+        yield return WaitState("Countdown", 1);
+        Assert.IsTrue(mm.suddenDeath);
+        float shown = 0;
+        while (BannerText() == "MORTE SÚBITA!" && shown < 3f) { shown += Time.unscaledDeltaTime; yield return null; }
+        Debug.Log($"PROBE sudden death banner: {shown:F2}s");
+        Assert.GreaterOrEqual(shown, 1.5f, "MORTE SÚBITA! banner visible after the countdown starts");
+        mm.QuitToMenu();
+    }
+
+    // G7: difficulty sets the opponent; the player's own AI teammates are never below Médio.
+    [UnityTest]
+    public IEnumerator TeammateAIIsAtLeastMedium([Values(GameConfig.Difficulty.Easy, GameConfig.Difficulty.Medium, GameConfig.Difficulty.Hard)] GameConfig.Difficulty diff,
+                                                 [Values(GameConfig.Players.One, GameConfig.Players.Two)] GameConfig.Players players)
+    {
+        yield return Load();
+        GameConfig.players = players; GameConfig.kind = GameConfig.Kind.QuickMatch; GameConfig.difficulty = diff; GameConfig.format = GameConfig.Format.ThreeVsThree;
+        mm.StartMatch();
+        static float Speed(GameObject r) => r.GetComponent<AIRobotInput>().speedFraction;
+        float want = diff == GameConfig.Difficulty.Easy ? 0.55f : diff == GameConfig.Difficulty.Medium ? 0.78f : 0.97f;
+        float mate = Mathf.Max(0.78f, want);
+        bool one = players == GameConfig.Players.One;
+        var blues = Robots(Team.Blue); var reds = Robots(Team.Red);
+        for (int i = 1; i < 3; i++) Assert.AreEqual(mate, Speed(blues[i]), 1e-4f, "blue teammate " + i);
+        for (int i = one ? 0 : 1; i < 3; i++) Assert.AreEqual(one ? want : mate, Speed(reds[i]), 1e-4f, "red AI " + i);
+        mm.QuitToMenu();
+        GameConfig.format = GameConfig.Format.OneVsOne; mm.ApplyFormat();
+    }
+
+    // G6: in 3x3 the robot you drive carries a team-coloured marker, every robot shows its slot
+    // number, and a switch moves the marker and shows a short banner.
+    [UnityTest]
+    public IEnumerator PlayerMarkerAndSlotNumbers()
+    {
+        yield return Load();
+        GameConfig.players = GameConfig.Players.One; GameConfig.kind = GameConfig.Kind.QuickMatch; GameConfig.difficulty = GameConfig.Difficulty.Medium;
+        GameConfig.goalsPerPeriod = 5; GameConfig.minutesPerPeriod = 5; GameConfig.arena = 0; GameConfig.format = GameConfig.Format.ThreeVsThree;
+        mm.StartMatch();
+        var blues = Robots(Team.Blue); var reds = Robots(Team.Red);
+        foreach (var tm in new[] { blues, reds })
+            for (int i = 0; i < 3; i++)
+            {
+                var nums = tm[i].transform.Find("Loadout").GetComponentsInChildren<Transform>(true).Where(t => t.name.StartsWith("Number ")).Select(t => t.name).ToArray();
+                Assert.AreEqual(new[] { "Number " + (i + 1) }, nums, tm[i].name + " slot number");
+            }
+        yield return WaitState("Playing", 5);
+        yield return null;
+
+        static GameObject[] Markers() => Resources.FindObjectsOfTypeAll<GameObject>().Where(g => g.name == "Player Marker" && g.scene.IsValid() && g.activeInHierarchy).ToArray();
+        static void OnlyOver(GameObject robot)
+        {
+            var m = Markers();
+            Assert.AreEqual(1, m.Length, "one active marker");
+            var d = m[0].transform.position - robot.transform.position;
+            Assert.Less(new Vector2(d.x, d.z).magnitude, 80f, "marker over " + robot.name);
+            Assert.Greater(d.y, 30f, "marker above the robot");
+            // ...but never in the camera of the robot it marks.
+            var cam = robot.GetComponentInChildren<Camera>(true);
+            Assert.IsTrue(cam.gameObject.activeInHierarchy, "the marked robot's camera is on");
+            Assert.AreNotEqual(0, m[0].layer, "marker on its own layer");
+            Assert.AreEqual(0, cam.cullingMask & (1 << m[0].layer), "own camera culls its marker");
+        }
+        OnlyOver(blues[mm.HumanIndex(Team.Blue)]);
+        var ui = Object.FindAnyObjectByType<GameUI>();
+        StringAssert.DoesNotContain("ROBÔ", ui.ChipTitle(Team.Blue));
+        string bannerBefore = BannerText();
+
+        mm.SwitchRobot(Team.Blue);
+        yield return null; yield return null;
+        int h = mm.HumanIndex(Team.Blue);
+        Assert.AreNotEqual(0, h, "switched");
+        Assert.AreEqual("ROBÔ " + (h + 1), ui.ChipTitle(Team.Blue), "the chip names the new robot");
+        Assert.AreEqual(bannerBefore, BannerText(), "no shared banner for a switch");
+        OnlyOver(blues[h]);
+        Assert.AreSame(Markers()[0].transform, mm.PlayerMarker(Team.Blue));
+        float t = 0; while (t < GameUI.SwitchNoteTime + 0.2f) { t += Time.unscaledDeltaTime; yield return null; }
+        StringAssert.DoesNotContain("ROBÔ", ui.ChipTitle(Team.Blue), "the note goes away after about 1 s");
+
+        mm.QuitToMenu();
+        yield return null;
+        Assert.AreEqual(0, Markers().Length, "no marker in the menu");
+        GameConfig.format = GameConfig.Format.OneVsOne; mm.ApplyFormat();
+    }
+    // N1: in 2 Player 3x3 each half hides its own team's marker and still shows the other team's.
+    [UnityTest]
+    public IEnumerator SplitScreenHidesOwnMarkerShowsTheOther()
+    {
+        yield return Load();
+        GameConfig.players = GameConfig.Players.Two; GameConfig.kind = GameConfig.Kind.QuickMatch;
+        GameConfig.goalsPerPeriod = 5; GameConfig.minutesPerPeriod = 5; GameConfig.arena = 0; GameConfig.format = GameConfig.Format.ThreeVsThree;
+        mm.StartMatch();
+        yield return WaitState("Playing", 5);
+        yield return null;
+        var blueCam = Robots(Team.Blue)[mm.HumanIndex(Team.Blue)].GetComponentInChildren<Camera>(true);
+        var redCam = Robots(Team.Red)[mm.HumanIndex(Team.Red)].GetComponentInChildren<Camera>(true);
+        int blueLayer = mm.PlayerMarker(Team.Blue).gameObject.layer, redLayer = mm.PlayerMarker(Team.Red).gameObject.layer;
+        Assert.IsTrue(mm.PlayerMarker(Team.Blue).gameObject.activeInHierarchy && mm.PlayerMarker(Team.Red).gameObject.activeInHierarchy, "both markers");
+        Assert.AreNotEqual(blueLayer, redLayer);
+        Assert.AreEqual(0, blueCam.cullingMask & (1 << blueLayer), "blue view hides the blue marker");
+        Assert.AreNotEqual(0, blueCam.cullingMask & (1 << redLayer), "blue view shows the red marker");
+        Assert.AreEqual(0, redCam.cullingMask & (1 << redLayer), "red view hides the red marker");
+        Assert.AreNotEqual(0, redCam.cullingMask & (1 << blueLayer), "red view shows the blue marker");
+        mm.QuitToMenu();
+        GameConfig.format = GameConfig.Format.OneVsOne; mm.ApplyFormat();
+    }
+
+    // G10: the result line puts blue first ("Você" in 1 Player), with the brand's x.
+    [UnityTest]
+    public IEnumerator ResultLineShowsBlueFirst([Values(GameConfig.Players.One, GameConfig.Players.Two)] GameConfig.Players players)
+    {
+        yield return Load();
+        GameConfig.players = players; GameConfig.kind = GameConfig.Kind.QuickMatch; GameConfig.goalsPerPeriod = 1; GameConfig.minutesPerPeriod = 5;
+        mm.StartMatch();
+        yield return WaitState("Playing", 5);
+        Blue(); yield return null;                       // blue takes period 1
+        yield return WaitState("Playing", 12);
+        Red(); yield return null;                        // red takes period 2
+        yield return WaitState("Playing", 12);
+        Blue(); yield return null;                       // blue wins 2 x 1
+        yield return WaitState("Result", 6);
+        string line = Find("Result").GetComponentsInChildren<UnityEngine.UI.Text>().Select(t => t.text).First(t => t.StartsWith("Períodos"));
+        Assert.AreEqual(players == GameConfig.Players.One ? "Períodos: Você 2 x 1 Computador" : "Períodos: AZUL 2 x 1 VERMELHO", line);
+        mm.QuitToMenu();
+    }
+
+    // N1 (menus): Space/Enter are Submit and the tool keys, so a fresh result screen ignores Submit
+    // for a moment; after that it works.
+    [UnityTest]
+    public IEnumerator ResultIgnoresSubmitRightAfterItOpens()
+    {
+        yield return Load();
+        GameConfig.players = GameConfig.Players.Two; GameConfig.kind = GameConfig.Kind.QuickMatch; GameConfig.goalsPerPeriod = 1; GameConfig.minutesPerPeriod = 5;
+        mm.StartMatch();
+        for (int p = 0; p < 2; p++) { yield return WaitState("Playing", 12); Blue(); yield return null; }
+        yield return WaitState("Result", 6);
+        static void Submit()
+        {
+            var sel = UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject;
+            Assert.IsNotNull(sel, "a result button has the focus");
+            UnityEngine.EventSystems.ExecuteEvents.Execute(sel, new UnityEngine.EventSystems.BaseEventData(UnityEngine.EventSystems.EventSystem.current), UnityEngine.EventSystems.ExecuteEvents.submitHandler);
+        }
+        float t = 0; while (t < 0.1f) { t += Time.unscaledDeltaTime; yield return null; }
+        Submit(); yield return null;
+        Assert.AreEqual("Result", State, "Submit 0.1 s after the result opens is ignored");
+        while (t < GameUI.SubmitGuardTime + 0.1f) { t += Time.unscaledDeltaTime; yield return null; }
+        Submit(); yield return null;
+        Assert.AreNotEqual("Result", State, "after the guard the button works");
+        mm.QuitToMenu();
     }
 }

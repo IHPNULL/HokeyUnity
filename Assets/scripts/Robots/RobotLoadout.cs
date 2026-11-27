@@ -224,12 +224,29 @@ public static class RobotLoadout
         fx.brakeOn = RobotLoadoutMats.BrakeOn; fx.brakeOff = RobotLoadoutMats.BrakeOff;
 
         RobotParts.Chassis(root, spec, p, fx);
+        Number(root, slot);
 
         // Tool visuals that animate.
         foreach (var f in root.GetComponentsInChildren<Renderer>(true)) if (f.name == "Flame") fx.flames.Add(f);
         foreach (var f in root.GetComponentsInChildren<Renderer>(true)) if (f.name == "Magnet") fx.magnets.Add(f);
         if (spec.tool == RobotTool.Booster) fx.boost = BoostParticles(root);
     }
+
+    // Slot number (1-3) on both arm tops, readable from the chase camera behind the robot. The arm
+    // top is flat across and slopes down toward the nose between y = -0.55 and -0.82.
+    static void Number(Transform root, int slot)
+    {
+        int n = slot + 1;
+        RobotParts.Part(root, "Number " + n, RobotParts.M("number" + n, f =>
+        {
+            const float y = -0.685f, px = 0.026f;
+            var up = new Vector3(0, -0.27f, -0.065f).normalized;      // toward the nose, along the slope
+            var normal = new Vector3(0, -0.234f, 0.972f).normalized;
+            for (int s = -1; s <= 1; s += 2)
+                PixelFont.Text(f, n.ToString(), new Vector3(s * 0.715f, y, RobotParts.ArmTop(y) + 0.004f), Vector3.right, up, normal, px);
+        }), Vector3.zero, NumberMat);
+    }
+    static Material NumberMat => Mat(Color.white, 0f, 0.8f, new Color(1.6f, 1.6f, 1.5f));
 
     static ParticleSystem BoostParticles(Transform root)
     {
