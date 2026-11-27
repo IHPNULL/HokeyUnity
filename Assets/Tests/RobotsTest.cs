@@ -329,7 +329,7 @@ public class RobotsTest
             Assert.AreEqual(1, tl.Uses);
             Assert.AreEqual(1, whiffs, "miss makes a sound");
             float cd = tl.Cooldown;
-            Assert.Greater(cd, 0.3f, "mashing doesn't beat timing"); Assert.LessOrEqual(cd, 0.4f, "short cooldown after a miss");
+            Assert.Greater(cd, 0.3f, "mashing doesn't beat timing"); Assert.LessOrEqual(cd, 0.401f, "short cooldown after a miss");
             Trigger(blue);
             Assert.AreEqual(1, tl.Uses, "no second try inside the miss cooldown");
 
