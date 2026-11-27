@@ -1,14 +1,15 @@
 using UnityEngine;
 
-// Match sounds synthesized at startup (no audio assets): goal horn, period buzzer, countdown beeps.
+// Match sounds synthesized at startup (no audio assets): goal horn, period buzzer, countdown beeps,
+// and the dry clack of a kick that misses.
 public static class GameSfx
 {
-    static AudioClip horn, buzzer, beep, go;
+    static AudioClip horn, buzzer, beep, go, whiff;
     static AudioSource src;
 
     public static void Init(GameObject host)
     {
-        GameSfxHook.Kick = Kick;
+        GameSfxHook.Kick = Kick; GameSfxHook.Whiff = Whiff;
         if (!host.TryGetComponent(out src)) src = host.AddComponent<AudioSource>();
         src.playOnAwake = false; src.spatialBlend = 0f;
         if (horn != null) return;
@@ -16,12 +17,15 @@ public static class GameSfx
         buzzer = Make("buzzer", 1.1f, (t, ph) => Square(ph[0]) * 0.6f + Square(ph[1]) * 0.4f, new[] { 196f, 201f }, 0.01f, 0.08f);
         beep = Make("beep", 0.16f, (t, ph) => Mathf.Sin(ph[0] * 6.2832f), new[] { 880f }, 0.005f, 0.05f);
         go = Make("go", 0.45f, (t, ph) => Mathf.Sin(ph[0] * 6.2832f) * 0.7f + Mathf.Sin(ph[1] * 6.2832f) * 0.3f, new[] { 1320f, 1760f }, 0.005f, 0.2f);
+        whiff = Make("whiff", 0.09f, (t, ph) => Square(ph[0]) * 0.5f + Saw(ph[1]) * 0.5f, new[] { 240f, 377f }, 0.002f, 0.07f);
     }
 
     // Each also reaches the joiner in an online match (NetSession ignores it when not hosting).
     static AudioClip Bank(System.Func<SoundBank, AudioClip> f, AudioClip fallback) { var b = SoundBank.Get(); var c = b ? f(b) : null; return c ? c : fallback; }
 
     public static void Kick(Vector3 at) { Play(Bank(b => b.kick, beep), 0.5f); FxPool.Flash(at, new Color(1f, 0.85f, 0.5f)); NetSession.SendEvent(NetSession.Ev.Kick, pos: at); }
+    // Local only for now: NetSession has no event for it yet.
+    public static void Whiff(Vector3 at) => Play(whiff, 0.35f);
     public static void Horn() { Play(Bank(b => b.goalHorn, horn), 0.9f); NetSession.SendEvent(NetSession.Ev.Horn); }
     public static void Buzzer() { Play(Bank(b => b.periodBuzzer, buzzer), 0.7f); NetSession.SendEvent(NetSession.Ev.Buzzer); }
     public static void Beep() { Play(Bank(b => b.countdownBeep, beep), 0.6f); NetSession.SendEvent(NetSession.Ev.Beep); }

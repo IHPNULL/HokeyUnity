@@ -99,8 +99,9 @@ public class MatchTest
         yield return WaitState("GoalPause", 1);
         yield return WaitState("Playing", 8);
         Blue(); yield return null;
+        Assert.AreEqual("GoalPause", State, "a period-winning goal gets its goal pause first");
+        yield return WaitState("PeriodBreak", 5);
         Assert.AreEqual(1, I("periodsBlue"), "blue won period 1");
-        yield return WaitState("PeriodBreak", 1);
         yield return WaitState("Playing", 10);
         Assert.AreEqual(2, I("period"));
         Assert.AreEqual(0, I("GoalsBlue"), "period score resets");
@@ -115,6 +116,7 @@ public class MatchTest
         Assert.IsTrue((bool)P("suddenDeath"), "tie at time -> sudden death");
         yield return WaitState("Playing", 8);
         Red(); yield return null;
+        yield return WaitState("PeriodBreak", 5);
         Assert.AreEqual(1, I("periodsRed"), "sudden-death goal wins the period");
         yield return WaitState("Playing", 10);
         Assert.AreEqual(3, I("period"));
@@ -320,10 +322,10 @@ public class MatchTest
         Assert.AreEqual("Easy", T("GameConfig").GetField("difficulty").GetValue(null).ToString());
         for (int period = 0; period < 2; period++)
         {
-            yield return WaitState("Playing", 10);
+            yield return WaitState("Playing", 15);   // a deciding goal: 3.5 s pause + 3.5 s break + 3 s countdown
             Blue(); yield return null;
         }
-        yield return WaitState("Result", 2);
+        yield return WaitState("Result", 6);
         Assert.IsTrue((bool)P("TournamentNextAvailable"), "next match offered after a win");
         Assert.IsTrue(Find("PRÓXIMA PARTIDA Button").activeInHierarchy);
         Call("NextTournamentMatch");
@@ -334,5 +336,122 @@ public class MatchTest
         Call("QuitToMenu");
         Cfg("kind", "QuickMatch"); Cfg("stage", 0);
         T("ArenaTheme").GetMethod("Apply").Invoke(null, new object[] { 0 });
+    }
+    string BannerText()
+    {
+        var ui = Object.FindAnyObjectByType(T("GameUI"));
+        var txt = (UnityEngine.UI.Text)ui.GetType().GetField("bannerText", All).GetValue(ui);
+        return txt.text;
+    }
+
+    // G1: the goal that wins a period (or the match) still gets a long goal pause with its banner,
+    // and only then the period break or the result screen.
+    [UnityTest]
+    public IEnumerator DecidingGoalGetsItsGoalPause([Values(false, true)] bool matchPoint)
+    {
+        yield return Load();
+        Cfg("players", "Two"); Cfg("kind", "QuickMatch"); Cfg("goalsPerPeriod", 2); Cfg("minutesPerPeriod", 5);
+        Call("StartMatch");
+        yield return WaitState("Playing", 5);
+        if (matchPoint) mm.GetType().GetProperty("periodsBlue").SetValue(mm, 1);
+        T("marcadorazul").GetField("pontosazul").SetValue(null, 1);   // one goal short of the period
+        Call("SyncSeen");
+        yield return null;
+        Assert.AreEqual("Playing", State);
+
+        Blue(); yield return null;
+        Assert.AreEqual("GoalPause", State, "deciding goal enters GoalPause first");
+        float pause = 0, banner = 0;
+        while (State == "GoalPause" && pause < 10f)
+        {
+            pause = (float)P("stateTime");
+            if (BannerText() == "GOL DO AZUL!") banner += Time.deltaTime;
+            Assert.AreEqual(matchPoint ? 1 : 0, I("periodsBlue"), "period not ended during the pause");
+            yield return null;
+        }
+        Debug.Log($"PROBE deciding goal (match point {matchPoint}): pause {pause:F2}s, banner {banner:F2}s, then {State}");
+        Assert.GreaterOrEqual(pause, 3f, "deciding goal pause");
+        Assert.GreaterOrEqual(banner, 1.5f, "goal banner shown");
+        Assert.AreEqual(matchPoint ? "Result" : "PeriodBreak", State);
+        Assert.AreEqual(matchPoint ? 2 : 1, I("periodsBlue"));
+        Call("QuitToMenu");
+    }
+
+    // G1: the MORTE SÚBITA! banner survives the switch to the countdown.
+    [UnityTest]
+    public IEnumerator SuddenDeathBannerShowsDuringCountdown()
+    {
+        yield return Load();
+        Cfg("players", "Two"); Cfg("kind", "QuickMatch"); Cfg("goalsPerPeriod", 3); Cfg("minutesPerPeriod", 5);
+        Call("StartMatch");
+        yield return WaitState("Playing", 5);
+        Call("SetClock", 0.001f);
+        yield return WaitState("Countdown", 1);
+        Assert.IsTrue((bool)P("suddenDeath"));
+        float shown = 0;
+        while (BannerText() == "MORTE SÚBITA!" && shown < 3f) { shown += Time.unscaledDeltaTime; yield return null; }
+        Debug.Log($"PROBE sudden death banner: {shown:F2}s");
+        Assert.GreaterOrEqual(shown, 1.5f, "MORTE SÚBITA! banner visible after the countdown starts");
+        Call("QuitToMenu");
+    }
+    // G7: difficulty sets the opponent; the player's own AI teammates are never below Médio.
+    [UnityTest]
+    public IEnumerator TeammateAIIsAtLeastMedium([Values("Easy", "Medium", "Hard")] string diff, [Values("One", "Two")] string players)
+    {
+        yield return Load();
+        Cfg("players", players); Cfg("kind", "QuickMatch"); Cfg("difficulty", diff); Cfg("format", "ThreeVsThree");
+        Call("StartMatch");
+        float Speed(GameObject r) { var a = r.GetComponent(T("AIRobotInput")); return (float)a.GetType().GetField("speedFraction").GetValue(a); }
+        float want = diff == "Easy" ? 0.55f : diff == "Medium" ? 0.78f : 0.97f;
+        float mate = Mathf.Max(0.78f, want);
+        var blues = Robots("Blue"); var reds = Robots("Red");
+        for (int i = 1; i < 3; i++) Assert.AreEqual(mate, Speed(blues[i]), 1e-4f, "blue teammate " + i);
+        for (int i = players == "One" ? 0 : 1; i < 3; i++) Assert.AreEqual(players == "One" ? want : mate, Speed(reds[i]), 1e-4f, "red AI " + i);
+        Call("QuitToMenu");
+        Cfg("format", "OneVsOne"); Call("ApplyFormat");
+    }
+    // G6: in 3x3 the robot you drive carries a team-coloured marker, every robot shows its slot
+    // number, and a switch moves the marker and shows a short banner.
+    [UnityTest]
+    public IEnumerator PlayerMarkerAndSlotNumbers()
+    {
+        yield return Load();
+        Cfg("players", "One"); Cfg("kind", "QuickMatch"); Cfg("difficulty", "Medium");
+        Cfg("goalsPerPeriod", 5); Cfg("minutesPerPeriod", 5); Cfg("arena", 0); Cfg("format", "ThreeVsThree");
+        Call("StartMatch");
+        var blues = Robots("Blue"); var reds = Robots("Red");
+        foreach (var tm in new[] { blues, reds })
+            for (int i = 0; i < 3; i++)
+            {
+                var nums = tm[i].transform.Find("Loadout").GetComponentsInChildren<Transform>(true).Where(t => t.name.StartsWith("Number ")).Select(t => t.name).ToArray();
+                Assert.AreEqual(new[] { "Number " + (i + 1) }, nums, tm[i].name + " slot number");
+            }
+        yield return WaitState("Playing", 5);
+        yield return null;
+
+        var team = System.Enum.Parse(T("MatchManager+Team"), "Blue");
+        int Human() => (int)mm.GetType().GetMethod("HumanIndex").Invoke(mm, new[] { team });
+        GameObject[] Markers() => Resources.FindObjectsOfTypeAll<GameObject>().Where(g => g.name == "Player Marker" && g.scene.IsValid() && g.activeInHierarchy).ToArray();
+        void OnlyOver(GameObject robot)
+        {
+            var m = Markers();
+            Assert.AreEqual(1, m.Length, "one active marker");
+            var d = m[0].transform.position - robot.transform.position;
+            Assert.Less(new Vector2(d.x, d.z).magnitude, 80f, "marker over " + robot.name);
+            Assert.Greater(d.y, 30f, "marker above the robot");
+        }
+        OnlyOver(blues[Human()]);
+
+        Call("SwitchRobot", team);
+        yield return null; yield return null;
+        int h = Human();
+        Assert.AreNotEqual(0, h, "switched");
+        Assert.AreEqual("ROBÔ " + (h + 1), BannerText(), "switch banner");
+        OnlyOver(blues[h]);
+
+        Call("QuitToMenu");
+        yield return null;
+        Assert.AreEqual(0, Markers().Length, "no marker in the menu");
+        Cfg("format", "OneVsOne"); Call("ApplyFormat");
     }
 }

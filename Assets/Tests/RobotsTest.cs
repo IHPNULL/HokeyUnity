@@ -287,4 +287,38 @@ public class RobotsTest
         }
         Object.Destroy(cam.gameObject);
     }
+    // G12: a kick with no puck in the pocket clacks and only costs a short cooldown, so a kick
+    // 0.3 s later still fires.
+    [UnityTest]
+    public IEnumerator KickerMissHasAShortCooldown()
+    {
+        yield return Load();
+        Picks(true)[0] = "canhao";
+        yield return StartAndPlay();
+        var blue = Find("Unidadeazul"); var prb = Find("PUCK").GetComponent<Rigidbody>(); var tl = Tools(blue);
+        var hook = T("GameSfxHook").GetField("Whiff");
+        var prev = (System.Action<Vector3>)hook.GetValue(null);
+        int whiffs = 0;
+        hook.SetValue(null, (System.Action<Vector3>)(p => { whiffs++; prev?.Invoke(p); }));
+        try
+        {
+            Assert.IsFalse((bool)tl.GetType().GetMethod("InPocket").Invoke(tl, new object[] { prb.position, 1.25f }), "puck starts out of the pocket");
+            Trigger(blue);
+            Assert.AreEqual(1, (int)Get(tl, "Uses"));
+            Assert.AreEqual(1, whiffs, "miss makes a sound");
+            float cd = (float)Get(tl, "Cooldown");
+            Assert.Greater(cd, 0f); Assert.LessOrEqual(cd, 0.25f, "short cooldown after a miss");
+
+            yield return new WaitForSeconds(0.3f);
+            PuckInPocket(blue, prb);
+            yield return new WaitForFixedUpdate();
+            Trigger(blue);
+            yield return new WaitForFixedUpdate();
+            var v = prb.linearVelocity; v.y = 0;
+            Assert.AreEqual(2, (int)Get(tl, "Uses"), "second kick fired");
+            Assert.Greater(v.magnitude, 1500f, "puck kicked");
+            Assert.AreEqual(1, whiffs, "a hit doesn't clack");
+        }
+        finally { hook.SetValue(null, prev); }
+    }
 }

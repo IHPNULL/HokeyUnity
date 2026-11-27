@@ -51,7 +51,10 @@ public class MatchManager : MonoBehaviour
     AudioSource music; float musicVolume = 0.7f;
     int lastBeep;
 
-    const float CountdownTime = 3f, GoalPauseTime = 2.2f, PeriodBreakTime = 3.5f;
+    const float CountdownTime = 3f, GoalPauseTime = 2.2f, DecidingGoalPauseTime = 3.5f, PeriodBreakTime = 3.5f;
+    // A goal that wins the period (or the match) still gets its goal pause, a longer one; the period
+    // ends when the pause does, so the buzzer and the period banner don't land on top of the horn.
+    Team? pendingWinner; float goalPause = GoalPauseTime;
 
     void Awake()
     {
@@ -76,6 +79,7 @@ public class MatchManager : MonoBehaviour
         floodPos = System.Array.ConvertAll(floods, l => l.transform.position);
         teams[0] = new[] { red, Clone(red, 2), Clone(red, 3) };
         teams[1] = new[] { blue, Clone(blue, 2), Clone(blue, 3) };
+        for (int t = 0; t < 2; t++) markers[t] = MakeMarker(t);
         AudioListener.volume = GameConfig.volume;
         Rink.Scale = Vector2.one;               // arena decorations are built at the scene's size
         if (arena) arena.localScale = Vector3.one;
@@ -169,6 +173,7 @@ public class MatchManager : MonoBehaviour
         jogando.SetActive(true);              // the arena (and crowd) is the menu backdrop
         ResetRobots(); ResetPuck();
         marcadorazul.pontosazul = 0; marcadorverm.pontosverm = 0; SyncSeen();
+        pendingWinner = null;
         moverp1.Frozen = true;
         foreach (var tm in teams) foreach (var r in tm) if (r.TryGetComponent(out AIRobotInput a)) a.enabled = false;
         SetCameras(menu: true);
@@ -191,12 +196,15 @@ public class MatchManager : MonoBehaviour
         bool onePlayer = GameConfig.players == GameConfig.Players.One && !NetSession.Online;
         human[0] = onePlayer ? -1 : 0; human[1] = 0;
         attacker[0] = attacker[1] = -1;
+        // Difficulty is for the opponent: a player's own AI teammates are at least Médio.
+        var diff = GameConfig.difficulty;
+        var mates = diff < GameConfig.Difficulty.Medium ? GameConfig.Difficulty.Medium : diff;
         for (int t = 0; t < 2; t++)
             for (int i = 0; i < 3; i++)
             {
                 var r = teams[t][i];
                 var a = Ai(r); a.puck = puckGo.transform; a.blueTeam = t == 1; a.role = AIRobotInput.Role.Attack;
-                a.SetDifficulty(GameConfig.difficulty);
+                a.SetDifficulty(human[t] >= 0 ? mates : diff);
             }
         for (int t = 0; t < 2; t++) Control(t, human[t]);
         SetCameras(menu: false);
@@ -209,7 +217,7 @@ public class MatchManager : MonoBehaviour
     void NextPeriod()
     {
         period++;
-        suddenDeath = false;
+        suddenDeath = false; pendingWinner = null;
         clock = GameConfig.minutesPerPeriod * 60f;
         marcadorazul.pontosazul = 0; marcadorverm.pontosverm = 0; SyncSeen();
         Kickoff();
@@ -253,7 +261,7 @@ public class MatchManager : MonoBehaviour
     {
         int t = (int)team;
         if (RobotsPerTeam < 2 || human[t] < 0) return;
-        int best = human[t]; float bd = float.MaxValue;
+        int prev = human[t], best = prev; float bd = float.MaxValue;
         for (int i = 0; i < RobotsPerTeam; i++)
         {
             if (i == human[t]) continue;
@@ -263,6 +271,57 @@ public class MatchManager : MonoBehaviour
         Control(t, best);
         if (attacker[t] == best) attacker[t] = -1;
         SetCameras(menu: false);
+        if (best == prev) return;
+        switchedAt[t] = Time.unscaledTime;   // the marker pulses on the new robot
+        bool one = GameConfig.players == GameConfig.Players.One && !NetSession.Online;
+        string who = one ? "" : team == Team.Blue ? "AZUL · " : "VERMELHO · ";
+        if (!NetSession.IsClient) Banner?.Invoke(who + "ROBÔ " + (best + 1), team == Team.Blue ? BlueColor : RedColor);
+    }
+
+    // ---- player marker (2x2 / 3x3) -----------------------------------------------------------
+    // A team-coloured arrow hovering over the robot each player drives (also on the online joiner,
+    // which gets human[] from the snapshots). It pulses for 0.5 s after a switch.
+    readonly Transform[] markers = new Transform[2];
+    readonly float[] switchedAt = { -10f, -10f };
+    public Transform PlayerMarker(Team t) => markers[(int)t];
+
+    Transform MakeMarker(int t)
+    {
+        var mesh = RobotParts.M("player marker", f =>
+        {
+            var tip = Vector3.zero; var c = new Vector3(0, 0.6f, 0);
+            var q = new[] { new Vector3(-0.5f, 1f, -0.5f), new Vector3(0.5f, 1f, -0.5f), new Vector3(0.5f, 1f, 0.5f), new Vector3(-0.5f, 1f, 0.5f) };
+            for (int i = 0; i < 4; i++) f.Poly(c, tip, q[i], q[(i + 1) % 4]);
+            f.Poly(c, q);
+        });
+        var col = t == 1 ? BlueColor : RedColor;
+        var go = new GameObject("Player Marker", typeof(MeshFilter), typeof(MeshRenderer));
+        go.transform.SetParent(transform, false);
+        go.GetComponent<MeshFilter>().sharedMesh = mesh;
+        var mr = go.GetComponent<MeshRenderer>();
+        mr.sharedMaterial = RobotLoadout.Mat(col, 0f, 0.5f, col * 2.5f);
+        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        go.SetActive(false);
+        return go.transform;
+    }
+
+    void LateUpdate()
+    {
+        bool show = state != State.Menu && state != State.Result && RobotsPerTeam >= 2;
+        for (int t = 0; t < 2; t++)
+        {
+            var mk = markers[t]; if (!mk) continue;
+            int h = human[t];
+            var r = show && h >= 0 && h < RobotsPerTeam ? teams[t][h] : null;
+            bool on = r && r.activeInHierarchy;
+            if (mk.gameObject.activeSelf != on) mk.gameObject.SetActive(on);
+            if (!on) continue;
+            float size = Mathf.Abs(r.transform.lossyScale.x);   // 100 per chassis unit
+            float pulse = 1f + 0.6f * Mathf.Clamp01(1f - (Time.unscaledTime - switchedAt[t]) / 0.5f);
+            mk.SetPositionAndRotation(r.transform.position + Vector3.up * (size * (0.9f + 0.05f * Mathf.Sin(Time.unscaledTime * 4f))),
+                                      Quaternion.Euler(0, Time.unscaledTime * 90f, 0));
+            mk.localScale = new Vector3(0.5f, 0.6f, 0.5f) * size * pulse;
+        }
     }
 
     // 3x3 roles: the AI nearest the puck attacks (unless the player is nearer), the AI nearest
@@ -375,7 +434,11 @@ public class MatchManager : MonoBehaviour
 
             case State.GoalPause:
                 SyncSeen();
-                if (stateTime >= GoalPauseTime) Kickoff();
+                if (stateTime >= goalPause)
+                {
+                    if (pendingWinner is Team w) { pendingWinner = null; EndPeriod(w); }
+                    else Kickoff();
+                }
                 break;
 
             case State.PeriodBreak:
@@ -398,7 +461,9 @@ public class MatchManager : MonoBehaviour
         GameSfx.Horn();
         Banner?.Invoke(scorer == Team.Red ? "GOL DO VERMELHO!" : "GOL DO AZUL!", scorer == Team.Red ? RedColor : BlueColor);
 
-        if (suddenDeath || r >= GameConfig.goalsPerPeriod || b >= GameConfig.goalsPerPeriod) { EndPeriod(scorer); return; }
+        bool deciding = suddenDeath || r >= GameConfig.goalsPerPeriod || b >= GameConfig.goalsPerPeriod;
+        pendingWinner = deciding ? scorer : (Team?)null;
+        goalPause = deciding ? DecidingGoalPauseTime : GoalPauseTime;
         moverp1.Frozen = true;
         SetState(State.GoalPause);
     }

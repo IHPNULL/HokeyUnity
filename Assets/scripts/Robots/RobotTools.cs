@@ -19,7 +19,7 @@ public class RobotTools : MonoBehaviour
     bool lastAction; float readyAt, kickAnimUntil, releasedAt = -10f;
     Vector3 plateRest;
 
-    const float BoostTime = 0.7f, BoostCooldown = 3f, KickCooldown = 1f, ClawCooldown = 0.6f;
+    const float BoostTime = 0.7f, BoostCooldown = 3f, KickCooldown = 1f, KickMissCooldown = 0.25f, ClawCooldown = 0.6f;
 
     public void Setup(RobotSpec s)
     {
@@ -66,8 +66,10 @@ public class RobotTools : MonoBehaviour
                 mover.boostUntil = Time.time + BoostTime; readyAt = Time.time + BoostCooldown; Uses++;
                 break;
             case RobotTool.Kicker:
-                readyAt = Time.time + KickCooldown; kickAnimUntil = Time.time + 0.12f; Uses++;
-                if (p && InPocket(p.position, 1.25f)) Shoot(p, 1900f);
+                kickAnimUntil = Time.time + 0.12f; Uses++;
+                // A miss only costs a short cooldown, and the dry clack says the kick happened.
+                if (p && InPocket(p.position, 1.25f)) { readyAt = Time.time + KickCooldown; Shoot(p, 1900f); }
+                else { readyAt = Time.time + KickMissCooldown; GameSfxHook.Whiff?.Invoke(body.position); }
                 break;
             case RobotTool.Claw:
                 if (Holding && p) { Shoot(p, 1300f); Holding = false; releasedAt = Time.time; readyAt = Time.time + ClawCooldown; Uses++; }
@@ -125,4 +127,4 @@ public class RobotTools : MonoBehaviour
 }
 
 // Optional sound hook (GameSfx sets it) so the tool code doesn't depend on the audio code.
-public static class GameSfxHook { public static System.Action<Vector3> Kick; }
+public static class GameSfxHook { public static System.Action<Vector3> Kick, Whiff; }
