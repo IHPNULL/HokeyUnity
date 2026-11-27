@@ -172,8 +172,8 @@ public static class FxPool
         }
     }
 
-    // The scored-on goal blinks Centelha twice (flat colour, no emission), then back to normal.
-    public const float FrameFlashTime = 0.36f;
+    // The scored-on goal blinks Centelha three times over ~1 s (flat colour, no emission), then back to normal.
+    public const float FrameFlashTime = 0.95f;
     public static bool FrameFlashing => ticker && ticker.FlashOn;   // tests
     public static void GoalFrameFlash(Transform frame)
     {

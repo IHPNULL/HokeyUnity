@@ -372,9 +372,16 @@ public class GameUI : MonoBehaviour
             redDots[i] = Dot(b.transform, new Vector2(0.595f - i * 0.04f, 0.16f));
         }
 
+        // Banners sit on a flat ink plate (Graxa) with white text and a bar in the banner's colour, so
+        // they read over confetti and the crowd (art v3: flat ink, no glow).
+        bannerPlate = Img("Banner Plate", hud.transform, BannerInk, round); bannerPlate.raycastTarget = false;
+        bannerBar = Img("Team Bar", bannerPlate.transform, Color.white, round); bannerBar.raycastTarget = false;
+        var bar = bannerBar.rectTransform; bar.anchorMin = Vector2.zero; bar.anchorMax = new Vector2(1, 0); bar.pivot = new Vector2(0.5f, 0);
+        bar.offsetMin = new Vector2(24, 12); bar.offsetMax = new Vector2(-24, 24);
+        bannerPlate.gameObject.SetActive(false);
         bannerText = Label(hud.transform, "", 110, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
-        Fill(bannerText.rectTransform); bannerText.gameObject.AddComponent<Outline>().effectColor = new Color(0, 0, 0, 0.8f);
-        bannerText.rectTransform.anchorMin = new Vector2(0, 0.55f); bannerText.rectTransform.anchorMax = new Vector2(1, 0.75f);
+        Fill(bannerText.rectTransform);
+        SetBannerBand(false);
         countText = Label(hud.transform, "", 220, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
         Fill(countText.rectTransform); countText.gameObject.AddComponent<Outline>().effectColor = new Color(0, 0, 0, 0.8f);
         countText.rectTransform.anchorMin = new Vector2(0, 0.3f); countText.rectTransform.anchorMax = new Vector2(1, 0.6f);
@@ -646,9 +653,35 @@ public class GameUI : MonoBehaviour
         foreach (var screen in new[] { result, pause }) if (screen.TryGetComponent(out CanvasGroup g)) g.interactable = true;
     }
 
+    // Graxa #050F1F at 88 %: white text on it is about 18:1.
+    static readonly Color BannerInk = new Color(0.02f, 0.059f, 0.122f, 0.88f);
+    Image bannerPlate, bannerBar; Color bannerColor = Color.white;
+    public bool BannerOnPlate => bannerPlate && bannerPlate.gameObject.activeSelf;    // tests
+    public Color BannerTextColor => bannerText ? bannerText.color : Color.clear;
+    public Color BannerBarColor => bannerBar ? bannerBar.color : Color.clear;
+    public RectTransform BannerRect => bannerPlate ? bannerPlate.rectTransform : null;
+
+    // Shouts (GOL!, VALENDO!, MORTE SÚBITA!) in the middle band. The DISCO FORA note is smaller and
+    // higher, in the top third, so the puck on the face-off spot stays in sight.
+    void SetBannerBand(bool note)
+    {
+        var rt = bannerText.rectTransform;
+        rt.anchorMin = new Vector2(0, note ? 0.70f : 0.55f); rt.anchorMax = new Vector2(1, note ? 0.85f : 0.75f);
+        bannerText.fontSize = note ? 72 : 110;
+    }
+
     void ShowBanner(string text, Color c)
     {
-        bannerText.text = text; bannerText.color = c; bannerUntil = Time.unscaledTime + 2f;
+        bool note = text == MatchManager.PuckOutText;
+        SetBannerBand(note);
+        bannerText.text = text; bannerText.color = Color.white; bannerColor = c; bannerUntil = Time.unscaledTime + 2f;
+        // The plate hugs the text: 48 px each side, a little room below for the bar.
+        var p = bannerPlate.rectTransform;
+        p.anchorMin = p.anchorMax = new Vector2(0.5f, (bannerText.rectTransform.anchorMin.y + bannerText.rectTransform.anchorMax.y) / 2f);
+        p.pivot = new Vector2(0.5f, 0.5f);
+        p.sizeDelta = new Vector2(bannerText.preferredWidth + 96f, bannerText.fontSize * 1.2f + 36f);
+        p.anchoredPosition = new Vector2(0, -6f);
+        bannerPlate.gameObject.SetActive(true);
     }
 
     void Update()
@@ -680,7 +713,14 @@ public class GameUI : MonoBehaviour
 
             float left = bannerUntil - Time.unscaledTime;
             if (left <= 0) bannerText.text = "";
-            else { var c = bannerText.color; c.a = Mathf.Clamp01(left / 0.4f); bannerText.color = c; }
+            else
+            {
+                float a = Mathf.Clamp01(left / 0.4f);
+                bannerText.color = new Color(1, 1, 1, a);
+                bannerPlate.color = new Color(BannerInk.r, BannerInk.g, BannerInk.b, BannerInk.a * a);
+                bannerBar.color = new Color(bannerColor.r, bannerColor.g, bannerColor.b, a);
+            }
+            if (bannerPlate.gameObject.activeSelf != (bannerText.text != "")) bannerPlate.gameObject.SetActive(bannerText.text != "");
 
             UpdateChip(chips[0], MatchManager.Team.Red); UpdateChip(chips[1], MatchManager.Team.Blue);
         }

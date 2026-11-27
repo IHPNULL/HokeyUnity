@@ -124,6 +124,12 @@ public class GoalMomentTest
         Assert.Greater(FxPool.ConfettiCount, 50, "confetti burst");
         Assert.AreEqual(bursts + 1, FxPool.GoalBursts, "one burst per goal");
         Assert.IsTrue(FxPool.FrameFlashing, "goal frame blinks");
+        // S1: the GOL banner is white on an ink plate with a team-colour bar, readable over confetti.
+        Assert.AreEqual("GOL DO AZUL!", ui.BannerText);
+        Assert.IsTrue(ui.BannerOnPlate, "banner on its ink plate");
+        Assert.AreEqual(Color.white, ui.BannerTextColor, "white banner text");
+        var bar = ui.BannerBarColor; Assert.AreEqual(MatchManager.BlueColor.b, bar.b, 0.01f); Assert.AreEqual(MatchManager.BlueColor.r, bar.r, 0.01f);
+        Assert.Greater(ui.BannerRect.rect.width, 400f, "the plate covers the text");
         var ps = FxPool.Confetti;
         var parts = new ParticleSystem.Particle[ps.main.maxParticles];
         int n = ps.GetParticles(parts);
@@ -204,6 +210,7 @@ public class GoalMomentTest
         Assert.AreEqual("Countdown", State, "a face-off, not a silent reset");
         Assert.AreEqual(1, mm.Faceoffs);
         Assert.AreEqual(MatchManager.PuckOutText, ui.BannerText, "DISCO FORA note");
+        Assert.GreaterOrEqual(ui.BannerRect.anchorMin.y, 0.7f, "S5: the note sits in the top third, clear of the face-off spot");
         Assert.AreEqual(MatchManager.FaceoffCountdownTime, mm.CountdownLength, 1e-4f, "short countdown");
         Assert.Less(Vector3.Distance(blue.transform.position, blueSpot), 5f, "blue back on its spot");
         Assert.Less(Vector3.Distance(red.transform.position, redSpot), 5f, "red back on its spot");

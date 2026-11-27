@@ -20,7 +20,7 @@ public class FxTicker : MonoBehaviour
         if (flashing == null) return;
         float t = Time.unscaledTime - flashStart;
         if (t >= FxPool.FrameFlashTime) { Clear(); return; }
-        Apply(t < 0.12f || t >= 0.24f);   // on, off, on
+        Apply(t < 0.15f || (t >= 0.4f && t < 0.55f) || t >= 0.8f);   // three blinks over ~1 s, so the goal view (0.7 s in) still catches them
     }
 
     void Apply(bool on)

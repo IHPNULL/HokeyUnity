@@ -57,6 +57,35 @@ public class GoalMomentShotsTest
         return px;
     }
 
+    class Pad : IRobotInput { public float drive, turn; public float Drive => drive; public float Turn => turn; public bool Action => false; }
+
+    // A held turn at speed through the 1P chase camera (the yaw lag check, S2).
+    [UnityTest]
+    public IEnumerator MidTurnThroughGameCamera()
+    {
+        if (Dir == null) { Assert.Pass("PROBE_DIR not set: no frames"); yield break; }
+        Time.timeScale = 1f;
+        GameConfig.format = GameConfig.Format.OneVsOne; GameConfig.kind = GameConfig.Kind.QuickMatch; GameConfig.arena = 0;
+        GameConfig.players = GameConfig.Players.One; GameConfig.goalsPerPeriod = 5; GameConfig.minutesPerPeriod = 5;
+        SceneManager.LoadScene("MENU");
+        yield return null; yield return null;
+        mm = MatchManager.Instance;
+        mm.StartMatch();
+        float t = 0; while (mm.state != MatchManager.State.Playing && t < 6f) { t += Time.deltaTime; yield return null; }
+        var red = mm.TeamRobots(Team.Red)[0].GetComponent<Rigidbody>();
+        red.position = W(900, 860, red.position.y);
+        var blue = mm.TeamRobots(Team.Blue)[0];
+        var pad = new Pad { drive = 1f }; blue.GetComponent<moverp1>().input = pad;
+        t = 0; while (t < 0.3f) { t += Time.deltaTime; yield return null; }
+        pad.turn = 1f;
+        t = 0; while (t < 0.35f) { t += Time.deltaTime; yield return null; }
+        var cam = blue.GetComponentInChildren<RobotCameraRig>();
+        float lag = Mathf.Abs(Mathf.DeltaAngle(cam.transform.eulerAngles.y, cam.RestRotation.eulerAngles.y));
+        Debug.Log($"PROBE merged mid turn: view yaw {lag:F1} deg behind the nose");
+        Shot("merged_mid_turn_1p");
+        mm.QuitToMenu();
+    }
+
     [UnityTest]
     public IEnumerator GoalThroughGameCameras([Values(GameConfig.Players.One, GameConfig.Players.Two)] GameConfig.Players players)
     {
