@@ -39,6 +39,20 @@ public static class Tools
         RobotTool.Magnets => "Ímãs",
         _ => "Nenhuma",
     };
+
+    // Pá and Ímãs only change the robot's stats: the tool key does nothing with them.
+    public static bool IsPassive(RobotTool t) => t == RobotTool.Plow || t == RobotTool.Magnets;
+
+    // What the tool does and which key, if any, uses it (robot select).
+    public static string Hint(RobotTool t) => t switch
+    {
+        RobotTool.Claw => "Garra: segura o disco. Espaço solta um chute.",
+        RobotTool.Booster => "Turbo: Espaço dá uma arrancada (recarga 3 s).",
+        RobotTool.Plow => "Pá em V: passiva. Empurra tudo, quase não é empurrado.",
+        RobotTool.Kicker => "Chutador: com o disco no bolso, Espaço dispara.",
+        RobotTool.Magnets => "Ímãs: passivos. Gruda no chão, ótimo no gelo.",
+        _ => "",
+    };
 }
 
 // All robots in Resources/Robots, in picker order.
@@ -78,5 +92,5 @@ public static class RobotCatalog
     }
 
     public static string Stats(RobotSpec r) => r == null ? "" :
-        $"Vel {Mathf.RoundToInt(r.speed * 100)}%  ·  Peso {r.weight:0} kg  ·  Tam {Mathf.RoundToInt(r.size * 100)}%  ·  Força {Mathf.RoundToInt(r.strength * 100)}%  ·  {r.ToolName}";
+        $"Velocidade {Mathf.RoundToInt(r.speed * 100)}%  ·  Peso {r.weight:0} kg  ·  Tamanho {Mathf.RoundToInt(r.size * 100)}%  ·  Força {Mathf.RoundToInt(r.strength * 100)}%";
 }
