@@ -12,6 +12,11 @@ using UnityEngine;
 public static class RobotLoadout
 {
     public const float PocketBack = 0.40f, ArmTip = -0.90f, ArmInner = 0.60f, Top = 0.26f, Bottom = -0.17f, Back = 0.87f;
+    // The bumper wall inside the U-pocket: the puck (0.6 across) sits half in the pocket, so it
+    // bounces off and rolls out on turns instead of being swallowed and carried. The Claw keeps a
+    // pocket one puck deep, enough for its cradle.
+    public const float ShallowBack = -0.62f, ClawBack = -0.30f;
+    public static float BackFor(RobotTool t) => t == RobotTool.Claw ? ClawBack : ShallowBack;
 
     public static void Apply(GameObject robot, RobotSpec spec, int slot = 0)
     {
@@ -89,8 +94,11 @@ public static class RobotLoadout
             Solid(root, "Arm Collider", new Vector3(s * ArmInner, -0.93f, g), new Vector3(s * armOut, -0.60f, 0.02f));
             Solid(root, "Arm Collider", new Vector3(s * ArmInner, -0.60f, g), new Vector3(s * armOut, PocketBack, 0.105f));
         }
-        // Fills the open pocket for everything except the puck (pillars and boards used to wedge in there).
-        Solid(root, "Pocket Plug", new Vector3(-ArmInner, -0.93f, g), new Vector3(ArmInner, PocketBack, 0.02f)).AddComponent<PuckPassThrough>();
+        // Bumper wall at the back of the (now shallow) pocket, solid for the puck too.
+        float back = BackFor(spec.tool);
+        Solid(root, "Pocket Back", new Vector3(-ArmInner, back, g), new Vector3(ArmInner, PocketBack, 0.105f));
+        // Fills the rest of the pocket for everything except the puck (pillars and boards used to wedge in there).
+        Solid(root, "Pocket Plug", new Vector3(-ArmInner, -0.93f, g), new Vector3(ArmInner, back, 0.02f)).AddComponent<PuckPassThrough>();
         switch (spec.body)
         {
             case RobotBodyKit.Claw: Solid(root, "Top Collider", new Vector3(-0.27f, 0.49f, RobotParts.Deck), new Vector3(0.27f, 0.87f, 0.34f)); break;
@@ -137,6 +145,9 @@ public static class RobotLoadout
 
     static void Build(Transform root, RobotSpec spec, RobotTools tool, RobotParts.Palette p)
     {
+        // Visible bumper that matches the "Pocket Back" collider.
+        float back = BackFor(spec.tool);
+        RobotParts.Part(root, "Pocket Bumper", RobotParts.PocketBumper(PocketBack - back), new Vector3(0, back, -0.06f), p.gun, p.glow);
         switch (spec.tool)
         {
             case RobotTool.Claw:
@@ -153,7 +164,7 @@ public static class RobotLoadout
                 break;
 
             case RobotTool.Kicker:
-                tool.kickPlate = RobotParts.Part(root, "Kick Plate", RobotParts.KickPlate, new Vector3(0, PocketBack - 0.015f, -0.065f), p.gun, p.glow);
+                tool.kickPlate = RobotParts.Part(root, "Kick Plate", RobotParts.KickPlate, new Vector3(0, back - 0.015f, -0.065f), p.gun, p.glow);
                 break;
 
             case RobotTool.Booster:

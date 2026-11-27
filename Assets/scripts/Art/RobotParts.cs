@@ -428,6 +428,15 @@ public static class RobotParts
         f.Flat(Vector3.down, V(-0.4f, -0.017f, -0.015f), V(0.4f, -0.017f, -0.015f), V(0.38f, -0.017f, 0.015f), V(-0.38f, -0.017f, 0.015f));
     });
 
+    // Fills the back of the puck pocket (local y 0..depth, nose side at y = 0) with a lit front edge.
+    public static Mesh PocketBumper(float depth) => M("bumper" + depth.ToString("F2"), f =>
+    {
+        f.Sub(0);
+        f.CBox(V(0, depth / 2, 0), V(1.19f, depth, 0.22f), 0.02f);
+        f.Sub(1);
+        f.Flat(Vector3.down, V(-0.5f, -0.002f, 0.01f), V(0.5f, -0.002f, 0.01f), V(0.48f, -0.002f, 0.045f), V(-0.48f, -0.002f, 0.045f));
+    });
+
     public static Mesh Nozzle => M("nozzle", f =>
     {
         f.Sub(0);

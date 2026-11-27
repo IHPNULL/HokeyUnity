@@ -16,7 +16,7 @@ public static partial class ArenaTheme
     static Light key; static Light[] floods; static Color keyColor, floodColor; static float keyInt, floodInt;
     static Color amSky, amEq, amGround;
     static ColorAdjustments grade; static Color gradeFilter; static float gradeExposure;
-    static Rigidbody puckRb; static float puckDrag;
+    static Rigidbody puckRb;
     static GameObject iceLines, pillars;
 
     static readonly Vector3 Center = new Vector3(634f, 10f, 400f);
@@ -32,7 +32,7 @@ public static partial class ArenaTheme
         foreach (var f in floods) { f.color = floodColor; f.intensity = floodInt; }
         RenderSettings.ambientSkyColor = amSky; RenderSettings.ambientEquatorColor = amEq; RenderSettings.ambientGroundColor = amGround;
         if (grade) { grade.colorFilter.value = gradeFilter; grade.postExposure.value = gradeExposure; }
-        puckRb.linearDamping = puckDrag;
+        puckRb.linearDamping = puck.Drag;
         moverp1.Grip = 1f;
         iceLines.SetActive(false); pillars.SetActive(false);
 
@@ -43,7 +43,7 @@ public static partial class ArenaTheme
             foreach (var f in floods) f.color = new Color(0.80f, 0.90f, 1f);
             RenderSettings.ambientSkyColor = new Color(0.55f, 0.66f, 0.82f);
             if (grade) grade.colorFilter.value = new Color(0.92f, 0.97f, 1f);
-            puckRb.linearDamping = 0.08f;
+            puckRb.linearDamping = puck.IceDrag;
             moverp1.Grip = 0.10f;
             iceLines.SetActive(true);
         }
@@ -88,7 +88,7 @@ public static partial class ArenaTheme
         var volGo = FindPath("Global Volume");
         // .profile = a per-session copy, so play mode never edits the asset on disk.
         if (volGo && volGo.GetComponent<Volume>().profile.TryGet(out grade)) { gradeFilter = grade.colorFilter.value; gradeExposure = grade.postExposure.value; }
-        puckRb = (FindPath("JOGANDO/arena/PUCK") ?? FindPath("JOGANDO/PUCK")).GetComponent<Rigidbody>(); puckDrag = puckRb.linearDamping;
+        puckRb = (FindPath("JOGANDO/arena/PUCK") ?? FindPath("JOGANDO/PUCK")).GetComponent<Rigidbody>();
 
         iceMat = new Material(woodMat) { name = "Ice (runtime)" };
         iceMat.SetTexture("_BaseMap", IceTexture()); iceMat.SetTextureScale("_BaseMap", new Vector2(5, 2));

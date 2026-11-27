@@ -39,6 +39,7 @@ its synthesized sounds.
 | Robot on boards | Metal_Hit-013/014 | FREE SOUND COLLECTION | ✅ |
 | Puck hits | Metal_46, Metal_41 | TOOLKIT vol.2 Sound Pack Bundle | ✅ |
 | Fallback SFX (`GameSfx`, `ImpactSound`, `CrowdSpawner`) | synthesized in code | own | ✅ |
+| Brand sound logo + UI stings (`Brand/sounds/*.wav`) | synthesized by `Brand/sounds/generate_sounds.py` (Python stdlib, no samples) | own work, added 2026-11-27 | ✅ |
 | `Le Castle Vania – John Wick Medley.mp3`, `MC Nando e MC Luanzinho – Garupa 2.mp3` (Assets and ArquivosCompatilhados), `Assets/Music.wav` | — | — | ❌ removed from the project and the scene |
 
 ## Fonts
@@ -47,6 +48,12 @@ its synthesized sounds.
 |---|---|---|---|
 | Unity `LegacyRuntime.ttf` (built in, used by `GameUI`) | yes | ✅ | Comes with Unity. Replace it with the brand font (roadmap §1) |
 | `Assets/ThirdParty/Fonts/OpenSans` | no | ✅ | Open Font License / Apache 2.0. Fine to use |
+| Russo One (`Brand/font/russoone/`) | not yet | ✅ | SIL OFL 1.1, Reserved Font Name "Russo". Source: https://github.com/google/fonts/tree/main/ofl/russoone. Added 2026-11-26 |
+| Inter (`Brand/font/inter/`) | not yet | ✅ | SIL OFL 1.1. Source: https://github.com/google/fonts/tree/main/ofl/inter. Added 2026-11-26 |
+| Bebas Neue (`Brand/font/bebasneue/`) | not yet | ✅ | SIL OFL 1.1. Source: https://github.com/google/fonts/tree/main/ofl/bebasneue. Added 2026-11-26 |
+| Nunito Sans (`Brand/font/nunitosans/`) | not yet | ✅ | SIL OFL 1.1. Source: https://github.com/google/fonts/tree/main/ofl/nunitosans. Added 2026-11-26 |
+| Chakra Petch (`Brand/font/chakrapetch/`) | not yet | ✅ | SIL OFL 1.1. Source: https://github.com/google/fonts/tree/main/ofl/chakrapetch. Added 2026-11-26 |
+| Open Sans variable (`Brand/font/opensans/`) | not yet | ✅ | SIL OFL 1.1. Source: https://github.com/google/fonts/tree/main/ofl/opensans. Added 2026-11-26 |
 
 ## Textures and images
 

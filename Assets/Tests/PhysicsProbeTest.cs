@@ -76,6 +76,18 @@ public class PhysicsProbeTest
         Assert.GreaterOrEqual(glass.bounciness, 0.5f, "boards are bouncy");
     }
 
+    // A hit puck keeps most of its speed: low air drag, near-frictionless contact with the floor.
+    [UnityTest]
+    public IEnumerator PuckKeepsItsSpeed()
+    {
+        yield return Setup();
+        red.SetActive(false); blue.SetActive(false);
+        var c = W(668, 400);
+        yield return Shoot(new Vector3(c.x - 600, 0, c.z), new Vector3(1000, 0, 0), 0.6f);
+        Debug.Log($"PROBE puck slide: {prb.linearVelocity.magnitude:F0} after 0.6 s from 1000");
+        Assert.Greater(prb.linearVelocity.magnitude, 880f, "puck slows down too fast");
+    }
+
     [UnityTest]
     public IEnumerator PuckBouncesOffGoalPost()
     {

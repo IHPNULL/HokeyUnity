@@ -27,11 +27,19 @@ public class NetTest
         Assert.AreEqual("Host", Role);
         var status = (string)T("NetSession").GetField("Status").GetValue(null);
         StringAssert.Contains("Aguardando", status);
+        var copy = Find("COPIAR CÓDIGO Button");
+        Assert.IsTrue(copy.activeInHierarchy, "copy button while hosting");
+        Assert.AreEqual("COPIAR IP", copy.GetComponentInChildren<UnityEngine.UI.Text>().text);
+        GUIUtility.systemCopyBuffer = "";
+        copy.GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
+        Assert.AreEqual((string)T("NetSession").GetMethod("LocalIP").Invoke(null, null), GUIUtility.systemCopyBuffer);
+        Assert.AreEqual("COPIADO!", copy.GetComponentInChildren<UnityEngine.UI.Text>().text);
         var dir = System.Environment.GetEnvironmentVariable("PROBE_DIR");
         if (dir != null) { yield return new WaitForEndOfFrame(); System.IO.File.WriteAllBytes(System.IO.Path.Combine(dir, "ui_online.png"), ScreenCapture.CaptureScreenshotAsTexture().EncodeToPNG()); }
         Session.GetType().GetMethod("Shutdown").Invoke(Session, null);
         yield return null;
         Assert.AreEqual("Offline", Role);
+        Assert.IsFalse(copy.activeInHierarchy, "copy button hidden when not hosting");
     }
 
     [UnityTest]

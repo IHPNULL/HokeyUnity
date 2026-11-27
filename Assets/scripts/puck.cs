@@ -8,9 +8,16 @@ public class puck : MonoBehaviour
 
     Rigidbody rb;
 
+    // Air drag: low, so a hit puck keeps its speed (floor friction still slows it gently).
+    public const float Drag = 0.06f, IceDrag = 0.03f;
+    // PhysX default (10/s) is far too slow at this scale (cm): a puck squeezed into a robot stayed
+    // stuck in it. 1500/s pushes it out within a frame or two.
+    public const float Depenetration = 1500f;
+
     void Start()
     {
         rb = GetComponent<Rigidbody>();
+        rb.maxDepenetrationVelocity = Depenetration;
         ResetToCenter();
     }
 

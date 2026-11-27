@@ -52,7 +52,9 @@ public class RobotsTest
     static void PuckInPocket(GameObject robot, Rigidbody prb)
     {
         var rb = robot.GetComponent<Rigidbody>();
-        var spot = rb.position + rb.rotation * Vector3.Scale(new Vector3(0, 0.02f, 0), robot.transform.lossyScale);
+        var tools = robot.GetComponent(T("RobotTools"));
+        float y = (float)tools.GetType().GetProperty("CradleY").GetValue(tools);
+        var spot = rb.position + rb.rotation * Vector3.Scale(new Vector3(0, y, 0), robot.transform.lossyScale);
         prb.position = new Vector3(spot.x, prb.position.y, spot.z); prb.linearVelocity = Vector3.zero;
     }
 
@@ -148,6 +150,40 @@ public class RobotsTest
         var v = prb.linearVelocity; v.y = 0;
         Assert.Greater(Vector3.Dot(v, fwd), 1300f, "claw shot");
         Assert.IsFalse((bool)Get(Tools(blue), "Holding"));
+    }
+
+    // The pocket only takes half the puck: drive nose-first into it, then turn, and the puck rolls
+    // out instead of being carried (it used to fit whole in the U and stay there).
+    [UnityTest]
+    public IEnumerator PuckRollsOutOfThePocketOnATurn()
+    {
+        yield return Load();
+        Picks(true)[0] = "faisca";
+        yield return StartAndPlay();
+        var blue = Find("Unidadeazul"); var rb = blue.GetComponent<Rigidbody>(); var prb = Find("PUCK").GetComponent<Rigidbody>();
+        ((Behaviour)blue.GetComponent(T("moverp1"))).enabled = false;
+        Find("unidadeverm").SetActive(false);
+        rb.position = new Vector3(200, rb.position.y, 400);
+        yield return new WaitForFixedUpdate();
+        var fwd = -blue.transform.up; fwd.y = 0; fwd.Normalize();
+        var start = rb.position + fwd * 260f;
+        prb.position = new Vector3(start.x, prb.position.y, start.z); prb.linearVelocity = Vector3.zero; prb.angularVelocity = Vector3.zero;
+        var tools = Tools(blue); var inPocket = tools.GetType().GetMethod("InPocket");
+        bool In() => (bool)inPocket.Invoke(tools, new object[] { prb.position, 1f });
+        // Push it gently (no bounce away) along the nose, then turn hard while still driving.
+        for (int i = 0; i < 30; i++) { fwd = -blue.transform.up; fwd.y = 0; rb.linearVelocity = fwd.normalized * 350f; yield return new WaitForFixedUpdate(); }
+        int held = 0;
+        for (int i = 0; i < 50; i++)
+        {
+            fwd = -blue.transform.up; fwd.y = 0;
+            rb.linearVelocity = fwd.normalized * 350f; rb.angularVelocity = new Vector3(0, 3.5f, 0);
+            yield return new WaitForFixedUpdate();
+            if (In()) held++;
+        }
+        var rel = prb.position - rb.position; rel.y = 0;
+        Debug.Log($"PROBE pocket turn: puck in pocket {held}/50 frames while turning, ends {rel.magnitude:F0} from robot");
+        Assert.Less(held, 20, "puck carried around the turn in the pocket");
+        Assert.Greater(rel.magnitude, 150f, "puck left the robot");
     }
 
     [UnityTest]
