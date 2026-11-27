@@ -141,7 +141,8 @@ public class CameraHandlingTest
         yield return Load(GameConfig.Players.One, GameConfig.Format.TwoVsTwo);
         var blues = mm.TeamRobots(Team.Blue);
         var oldCam = Rig(blues[mm.HumanIndex(Team.Blue)]).transform;
-        yield return Wait(0.3f);
+        moverp1.Frozen = true;   // everyone holds still (no scrum bumping the new robot): only the switch moves the view
+        yield return Wait(0.6f);
         Vector3 from = oldCam.position;
         mm.SwitchRobot(Team.Blue);
         float t0 = Time.time - Time.deltaTime;   // the rig counts this frame's step too
@@ -167,10 +168,14 @@ public class CameraHandlingTest
         float t = Time.time - Time.deltaTime - t0;   // the blend ended in the previous frame's LateUpdate
         Debug.Log($"PROBE switch: blend {t:F2}s over {dist:F0} units in {frames} frames, peak {maxStep:F1} x the distance per second");
         Assert.Greater(t, 0.2f, "the blend isn't a cut"); Assert.Less(t, 0.36f, "the blend takes about 0.25 s");
-        Assert.Less(maxStep, 40f, "the camera moves continuously (a cut shows as hundreds per second)");
+        Assert.Less(maxStep, 15f, "the camera moves continuously (a cut shows as hundreds per second)");
         yield return Shot("c1_switch_just_after");
         yield return Wait(0.8f);
-        Assert.Less((cam.position - rig.RestPosition).magnitude, 20f, "then the camera follows the new robot");
+        // The new robot may still be rolling or getting bumped: allow the follow lag for its speed.
+        float speed = Flat(blues[h].GetComponent<Rigidbody>().linearVelocity), err = (cam.position - rig.RestPosition).magnitude;
+        Debug.Log($"PROBE switch: 0.8 s later {err:F0} units off the rest pose at speed {speed:F0}");
+        Assert.Less(err, 20f + 0.15f * speed, "then the camera follows the new robot");
+        moverp1.Frozen = false;
         mm.QuitToMenu(); GameConfig.format = GameConfig.Format.OneVsOne; mm.ApplyFormat();
     }
 
