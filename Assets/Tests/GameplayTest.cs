@@ -9,7 +9,7 @@ using UnityEngine.TestTools;
 public class GameplayTest
 {
     static int Score(string type, string field) =>
-        (int)System.Type.GetType(type + ", Assembly-CSharp").GetField(field, BindingFlags.Public | BindingFlags.Static).GetValue(null);
+        (int)System.Type.GetType(type + ", Puckbots").GetField(field, BindingFlags.Public | BindingFlags.Static).GetValue(null);
 
     static GameObject Find(string name) =>
         Resources.FindObjectsOfTypeAll<GameObject>().First(g => g.name == name && g.scene.IsValid());

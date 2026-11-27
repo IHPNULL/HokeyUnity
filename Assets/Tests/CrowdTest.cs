@@ -25,7 +25,7 @@ public class CrowdTest
         Assert.AreEqual(-1, (int)type.GetProperty("CheeringTeam").GetValue(crowd));
 
         // Blue scores -> blue fans cheer.
-        var blueScore = System.Type.GetType("marcadorazul, Assembly-CSharp").GetField("pontosazul");
+        var blueScore = System.Type.GetType("marcadorazul, Puckbots").GetField("pontosazul");
         blueScore.SetValue(null, (int)blueScore.GetValue(null) + 1);
         yield return null;
         Assert.AreEqual(1, (int)type.GetProperty("CheeringTeam").GetValue(crowd), "blue fans should cheer");

@@ -10,7 +10,7 @@ using UnityEngine.TestTools;
 public class LoadoutReapplyTest
 {
     static GameObject Find(string name) => Resources.FindObjectsOfTypeAll<GameObject>().First(g => g.name == name && g.scene.IsValid());
-    static System.Type T(string n) => System.Type.GetType(n + ", Assembly-CSharp");
+    static System.Type T(string n) => System.Type.GetType(n + ", Puckbots");
 
     static int Parts(string robot) =>
         Find(robot).transform.Find("Loadout").GetComponentsInChildren<MeshRenderer>(true).Length;

@@ -13,7 +13,7 @@ public class ScoreboardTest
     public IEnumerator JumbotronShowsLiveScore()
     {
         // The pole is hidden on the 3x3 rink; earlier tests may leave the format there.
-        var cfg = System.Type.GetType("GameConfig, Assembly-CSharp");
+        var cfg = System.Type.GetType("GameConfig, Puckbots");
         var fmt = cfg.GetField("format");
         fmt.SetValue(null, System.Enum.Parse(fmt.FieldType, "OneVsOne"));
         SceneManager.LoadScene("MENU");
@@ -27,8 +27,8 @@ public class ScoreboardTest
         Assert.IsNotNull(placar.transform.Find("Jumbotron/Display"), "display mesh not built");
         Assert.IsFalse(placar.transform.Find("Box001").GetComponent<Renderer>().enabled, "old grey box should be hidden");
 
-        var blue = System.Type.GetType("marcadorazul, Assembly-CSharp").GetField("pontosazul");
-        var red = System.Type.GetType("marcadorverm, Assembly-CSharp").GetField("pontosverm");
+        var blue = System.Type.GetType("marcadorazul, Puckbots").GetField("pontosazul");
+        var red = System.Type.GetType("marcadorverm, Puckbots").GetField("pontosverm");
         blue.SetValue(null, 2); red.SetValue(null, 7);
         yield return null; yield return null;
         var shown = (string)board.GetType().GetProperty("Shown").GetValue(board);

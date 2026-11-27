@@ -9,9 +9,9 @@ using UnityEngine.TestTools;
 public class PhysicsProbeTest
 {
     static GameObject Find(string name) => Resources.FindObjectsOfTypeAll<GameObject>().First(g => g.name == name && g.scene.IsValid());
-    static System.Type T(string n) => System.Type.GetType(n + ", Assembly-CSharp");
-    static Vector3 W(float x, float z, float y = 0f) => (Vector3)System.Type.GetType("Rink, Assembly-CSharp").GetMethod("W").Invoke(null, new object[] { x, z, y });   // scene -> stretched rink
-    static float Rk(string p) => (float)System.Type.GetType("Rink, Assembly-CSharp").GetProperty(p).GetValue(null);
+    static System.Type T(string n) => System.Type.GetType(n + ", Puckbots");
+    static Vector3 W(float x, float z, float y = 0f) => (Vector3)System.Type.GetType("Rink, Puckbots").GetMethod("W").Invoke(null, new object[] { x, z, y });   // scene -> stretched rink
+    static float Rk(string p) => (float)System.Type.GetType("Rink, Puckbots").GetProperty(p).GetValue(null);
 
 
     GameObject puck, red, blue;

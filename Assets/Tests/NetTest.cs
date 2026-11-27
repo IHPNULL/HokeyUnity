@@ -11,7 +11,7 @@ using UnityEngine.TestTools;
 public class NetTest
 {
     static GameObject Find(string name) => Resources.FindObjectsOfTypeAll<GameObject>().First(g => g.name == name && g.scene.IsValid());
-    static System.Type T(string n) => System.Type.GetType(n + ", Assembly-CSharp");
+    static System.Type T(string n) => System.Type.GetType(n + ", Puckbots");
     object Session => T("NetSession").GetProperty("Instance").GetValue(null);
     static string Role => T("NetSession").GetProperty("role").GetValue(null).ToString();
 
