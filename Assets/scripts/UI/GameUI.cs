@@ -260,7 +260,7 @@ public class GameUI : MonoBehaviour
     }
 
     // Back actions: the VOLTAR buttons and Esc call the same thing.
-    void BackFromSetup()
+    internal void BackFromSetup()
     {
         if (NetSession.Online) { LeaveOnline(); return; }
         setup.SetActive(false); title.SetActive(true); Select(title);
@@ -471,7 +471,7 @@ public class GameUI : MonoBehaviour
 
     // ---- behaviour ---------------------------------------------------------------------------
 
-    void OpenSetup(GameConfig.Players p)
+    internal void OpenSetup(GameConfig.Players p)
     {
         GameConfig.players = p;
         if (p == GameConfig.Players.Two) GameConfig.kind = GameConfig.Kind.QuickMatch;
@@ -502,7 +502,7 @@ public class GameUI : MonoBehaviour
 #endif
     }
 
-    void RefreshSetup()
+    internal void RefreshSetup()
     {
         bool one = GameConfig.players == GameConfig.Players.One;
         setupHeader.text = NetSession.IsHost ? "ONLINE · ANFITRIÃO" : one ? "1 JOGADOR" : "2 JOGADORES";
@@ -602,6 +602,8 @@ public class GameUI : MonoBehaviour
         btnAgainLabel.text = tour && !blueWon ? "TENTAR DE NOVO" : "JOGAR DE NOVO";
     }
 
+    public string BannerText => bannerText ? bannerText.text : "";   // tests
+
     void ShowBanner(string text, Color c)
     {
         bannerText.text = text; bannerText.color = c; bannerUntil = Time.unscaledTime + 2f;
@@ -648,7 +650,7 @@ public class GameUI : MonoBehaviour
     }
 
     // A mouse click on empty space clears the selection; the next menu key brings it back.
-    void RestoreSelection()
+    internal void RestoreSelection()
     {
         var es = EventSystem.current; if (!es) return;
         var cur = es.currentSelectedGameObject;

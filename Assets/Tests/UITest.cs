@@ -1,6 +1,5 @@
 using System.Collections;
 using System.Linq;
-using System.Reflection;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -13,35 +12,24 @@ using UnityEngine.UI;
 public class UITest
 {
     static GameObject Find(string name) => Resources.FindObjectsOfTypeAll<GameObject>().First(g => g.name == name && g.scene.IsValid());
-    static System.Type T(string n) => System.Type.GetType(n + ", Assembly-CSharp");
-    const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
 
-    object mm; Component ui;
-    object Session => T("NetSession").GetProperty("Instance").GetValue(null);
-    static string Role => T("NetSession").GetProperty("role").GetValue(null).ToString();
-    static string Status => (string)T("NetSession").GetField("Status").GetValue(null);
-    string State => mm.GetType().GetProperty("state").GetValue(mm).ToString();
-    void Call(string m, params object[] a) => mm.GetType().GetMethod(m, All).Invoke(mm, a);
-    void UiCall(string m, params object[] a) => ui.GetType().GetMethod(m, All).Invoke(ui, a);
-    void SessionCall(string m, params object[] a) => Session.GetType().GetMethod(m, All).Invoke(Session, a);
-
-    static void Cfg(string field, object value)
-    {
-        var f = T("GameConfig").GetField(field, All);
-        f.SetValue(null, value is string s && f.FieldType.IsEnum ? System.Enum.Parse(f.FieldType, s) : value);
-    }
-    static string[] Picks(bool blue) => (string[])T("GameConfig").GetField(blue ? "blueRobots" : "redRobots").GetValue(null);
+    MatchManager mm; GameUI ui;
+    static NetSession Session => NetSession.Instance;
+    static string Role => NetSession.role.ToString();
+    static string Status => NetSession.Status;
+    string State => mm.state.ToString();
+    static string[] Picks(bool blue) => GameConfig.Robots(blue);
     string[] savedBlue;
 
     IEnumerator Load()
     {
         Time.timeScale = 1f;
-        Cfg("format", "OneVsOne"); Cfg("kind", "QuickMatch"); Cfg("arena", 0);
+        GameConfig.format = GameConfig.Format.OneVsOne; GameConfig.kind = GameConfig.Kind.QuickMatch; GameConfig.arena = 0;
         savedBlue = (string[])Picks(true).Clone();
         SceneManager.LoadScene("MENU");
         yield return null; yield return null;
-        mm = T("MatchManager").GetProperty("Instance").GetValue(null);
-        ui = ((Component)mm).GetComponent(T("GameUI"));
+        mm = MatchManager.Instance;
+        ui = mm.GetComponent<GameUI>();
         Assert.IsNotNull(ui, "GameUI missing");
     }
 
@@ -49,7 +37,7 @@ public class UITest
     public void Restore()
     {
         if (savedBlue != null) { var b = Picks(true); for (int i = 0; i < 3; i++) b[i] = savedBlue[i]; }
-        if (Session != null) SessionCall("Shutdown");
+        if (Session != null) Session.Shutdown();
         Time.timeScale = 1f;
     }
 
@@ -90,7 +78,7 @@ public class UITest
 
         EventSystem.current.SetSelectedGameObject(null);   // e.g. a mouse click on empty space
         yield return null;
-        UiCall("RestoreSelection");                         // what a menu key press does
+        ui.RestoreSelection();                         // what a menu key press does
         Assert.AreEqual(first, EventSystem.current.currentSelectedGameObject, "a nav key brings the focus back");
         Assert.IsTrue(first.GetComponent<Outline>().enabled);
     }
@@ -112,14 +100,9 @@ public class UITest
     [Test]
     public void EveryRobotHasAToolHint()
     {
-        var all = (System.Array)T("RobotCatalog").GetProperty("All").GetValue(null);
+        var all = RobotCatalog.All;
         Assert.Greater(all.Length, 0);
-        var hint = T("Tools").GetMethod("Hint");
-        foreach (var r in all)
-        {
-            var tool = r.GetType().GetField("tool").GetValue(r);
-            Assert.IsNotEmpty((string)hint.Invoke(null, new[] { tool }), r.ToString());
-        }
+        foreach (var r in all) Assert.IsNotEmpty(Tools.Hint(r.tool), r.ToString());
     }
 
     [UnityTest]
@@ -130,12 +113,12 @@ public class UITest
         Click("JOGAR"); yield return null;
         Assert.IsTrue(Find("Robots").activeInHierarchy, "robot screen");
 
-        Picks(true)[0] = "trator"; UiCall("RefreshSetup"); yield return null;
+        Picks(true)[0] = "trator"; ui.RefreshSetup(); yield return null;
         var texts = Texts("Blue Team");
         Assert.IsTrue(texts.Any(t => t.Contains("passiva")), "Trator's tool is labelled passive: " + string.Join(" | ", texts));
         Assert.IsTrue(texts.Any(t => t.Contains("Velocidade")), "stats in words");
 
-        Picks(true)[0] = "faisca"; UiCall("RefreshSetup"); yield return null;
+        Picks(true)[0] = "faisca"; ui.RefreshSetup(); yield return null;
         texts = Texts("Blue Team");
         Assert.IsTrue(texts.Any(t => t.Contains("Turbo:") && t.Contains("Espaço")), "active tool names its key");
         Assert.IsFalse(texts.Any(t => t.Contains("passiv")), "Faísca's turbo isn't passive");
@@ -159,8 +142,8 @@ public class UITest
     public IEnumerator ToolChipShowsCooldownAndPassive()
     {
         yield return Load();
-        Cfg("players", "One"); Picks(true)[0] = "faisca";
-        Call("StartMatch");
+        GameConfig.players = GameConfig.Players.One; Picks(true)[0] = "faisca";
+        mm.StartMatch();
         yield return WaitState("Playing", 5);
         yield return null;
         var chip = Find("Tool Chip Blue");
@@ -170,17 +153,16 @@ public class UITest
         CollectionAssert.Contains(ChipTexts(), "TURBO");
         CollectionAssert.Contains(ChipTexts(), "PRONTO");
 
-        var tools = Find("Unidadeazul").GetComponent(T("RobotTools"));
-        tools.GetType().GetMethod("Trigger").Invoke(tools, null);
+        Find("Unidadeazul").GetComponent<RobotTools>().Trigger();
         yield return null; yield return null;
         CollectionAssert.Contains(ChipTexts(), "RECARGA", "turbo cooling down");
         float t = 0; while (t < 3.3f) { t += Time.deltaTime; yield return null; }
         CollectionAssert.Contains(ChipTexts(), "PRONTO", "ready again after 3 s");
 
-        Picks(true)[0] = "trator"; Call("ApplyLoadouts"); yield return null;
+        Picks(true)[0] = "trator"; mm.ApplyLoadouts(); yield return null;
         CollectionAssert.Contains(ChipTexts(), "PÁ");
         CollectionAssert.Contains(ChipTexts(), "passiva");
-        Call("QuitToMenu");
+        mm.QuitToMenu();
     }
 
     // ---- A3: leaving an online match --------------------------------------------------------
@@ -189,23 +171,23 @@ public class UITest
     public IEnumerator OnlineEscOpensMenuWithoutStoppingAndLeaves()
     {
         yield return Load();
-        Assert.IsTrue((bool)Session.GetType().GetMethod("Host").Invoke(Session, null), "host");
-        Call("StartMatch");
+        Assert.IsTrue(Session.Host(), "host");
+        mm.StartMatch();
         yield return WaitState("Playing", 5);
         StringAssert.Contains("Esc: menu", string.Join("|", Texts("HUD")));
 
-        Call("TogglePause");   // Esc
+        mm.TogglePause();   // Esc
         yield return null;
         Assert.AreEqual("Playing", State, "online the match goes on");
         Assert.AreEqual(1f, Time.timeScale);
         Assert.IsTrue(Find("Pause").activeInHierarchy, "menu overlay");
         Assert.IsTrue(Find("SAIR DA PARTIDA Button").activeInHierarchy);
         Assert.IsFalse(Find("SAIR PARA O MENU Button").activeInHierarchy);
-        Assert.IsTrue((bool)T("KeyboardRobotInput").GetProperty("MenuHasKeys").GetValue(null), "the menu takes the keys, the robot stops driving");
-        Call("TogglePause"); yield return null;
+        Assert.IsTrue(KeyboardRobotInput.MenuHasKeys, "the menu takes the keys, the robot stops driving");
+        mm.TogglePause(); yield return null;
         Assert.IsFalse(Find("Pause").activeInHierarchy, "Esc again closes it");
 
-        Call("TogglePause"); yield return null;
+        mm.TogglePause(); yield return null;
         Click("SAIR DA PARTIDA"); yield return null;
         Assert.AreEqual("Offline", Role, "session closed");
         Assert.AreEqual("Menu", State);
@@ -222,9 +204,9 @@ public class UITest
         Click("ONLINE"); yield return null;
         Click("HOSPEDAR NA REDE (IP)"); yield return null;
         Assert.AreEqual("Host", Role);
-        UiCall("OpenSetup", System.Enum.Parse(T("GameConfig+Players"), "Two")); yield return null;
+        ui.OpenSetup(GameConfig.Players.Two); yield return null;
         Assert.IsTrue(Find("Setup").activeInHierarchy);
-        UiCall("BackFromSetup");   // what Esc on the setup screen calls (same as VOLTAR)
+        ui.BackFromSetup();   // what Esc on the setup screen calls (same as VOLTAR)
         yield return null;
         Assert.AreEqual("Offline", Role, "Esc closes the session");
         Assert.IsTrue(Find("Online").activeInHierarchy, "back on the online screen");
@@ -235,10 +217,10 @@ public class UITest
     public IEnumerator HostSeesWhyTheMatchEnded()
     {
         yield return Load();
-        Assert.IsTrue((bool)Session.GetType().GetMethod("Host").Invoke(Session, null), "host");
-        Call("StartMatch");
+        Assert.IsTrue(Session.Host(), "host");
+        mm.StartMatch();
         yield return WaitState("Playing", 5);
-        SessionCall("OnDisconnected", 0UL);   // the joiner (peer id 0 here) drops mid-match
+        Session.OnDisconnected(0UL);   // the joiner (peer id 0 here) drops mid-match
         yield return null;
         Assert.AreEqual("Menu", State);
         Assert.AreEqual("Host", Role, "still hosting for a new player");
@@ -252,12 +234,12 @@ public class UITest
     public IEnumerator ClientSeesThatTheHostLeft()
     {
         yield return Load();
-        Cfg("players", "Two");
-        Call("StartMatch");
+        GameConfig.players = GameConfig.Players.Two;
+        mm.StartMatch();
         yield return WaitState("Playing", 5);
-        Assert.IsTrue((bool)Session.GetType().GetMethod("Join").Invoke(Session, new object[] { "127.0.0.1" }), "client started");
-        T("NetSession").GetProperty("PeerConnected").SetValue(null, true);   // as if connected to a host
-        SessionCall("OnDisconnected", 0UL);                                  // the host shuts down
+        Assert.IsTrue(Session.Join("127.0.0.1"), "client started");
+        NetSession.PeerConnected = true;   // as if connected to a host
+        Session.OnDisconnected(0UL);       // the host shuts down
         yield return null;
         Assert.AreEqual("Offline", Role);
         Assert.AreEqual("Menu", State);

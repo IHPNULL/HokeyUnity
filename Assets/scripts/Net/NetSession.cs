@@ -25,7 +25,7 @@ public class NetSession : MonoBehaviour
     public static string LastDropReason = "";   // set when the other player left or the link dropped; the menu shows it on the online screen
     public static string JoinCode { get; private set; } = "";   // host via Relay: share this
     public static bool Busy { get; private set; }               // signing in / allocating
-    public static bool PeerConnected { get; private set; }   // host: a player joined / client: connected to the host
+    public static bool PeerConnected { get; internal set; }   // host: a player joined / client: connected to the host
     public static int SnapshotsReceived { get; private set; }
     public static event Action Changed;                       // UI refresh
 
@@ -188,7 +188,7 @@ public class NetSession : MonoBehaviour
         Changed?.Invoke();
     }
 
-    void OnDisconnected(ulong id)
+    internal void OnDisconnected(ulong id)
     {
         if (IsHost && id == peer)
         {
