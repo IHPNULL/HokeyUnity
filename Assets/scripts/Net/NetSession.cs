@@ -321,7 +321,8 @@ public class NetSession : MonoBehaviour
     }
 
     // Banners and sounds the joiner should hear.
-    public enum Ev : byte { Banner, Horn, Buzzer, Beep, Go, Kick, Impact }
+    // Goal: a = scoring team (confetti and frame blink). Faceoff: v = countdown seconds.
+    public enum Ev : byte { Banner, Horn, Buzzer, Beep, Go, Kick, Impact, Goal, Faceoff }
 
     public static void SendEvent(Ev e, string text = "", Color color = default, byte a = 0, float v = 0, Vector3 pos = default)
     {
@@ -343,6 +344,8 @@ public class NetSession : MonoBehaviour
             case Ev.Beep: GameSfx.Beep(); break;
             case Ev.Go: GameSfx.Go(); break;
             case Ev.Kick: GameSfx.Kick(pos); break;
+            case Ev.Goal: if (MatchManager.Instance) MatchManager.Instance.PlayGoalFx((MatchManager.Team)a); break;
+            case Ev.Faceoff: if (MatchManager.Instance) MatchManager.Instance.NetCountdown(v); break;
             case Ev.Impact:
                 ImpactSound.PlayRemote(a, v);
                 if (text.StartsWith("s") && float.TryParse(text.Substring(1), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var st)) FxPool.Sparks(pos, Vector3.up, st);
