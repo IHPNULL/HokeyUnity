@@ -257,11 +257,26 @@ public class CameraHandlingTest
         Vector3 other = RobotCameraRig.Goals.NetCenter(blueScores ? Team.Red : Team.Blue);
         string tag = players == GameConfig.Players.One ? "1p" : "2p";
         float t = 0; int frame = 0; float[] at = { 0.12f, 0.45f, 1.1f };
+        // A coroutine resumes after Update and before LateUpdate, so the pose read here was set in the
+        // previous frame's LateUpdate: its move is divided by that frame's deltaTime.
+        var lastPos = views.Select(v => v.transform.position).ToArray(); var fast = new int[views.Length];
+        var speeds = new System.Text.StringBuilder(); float prevDt = Time.deltaTime;
         while (t < 1.2f)
         {
             if (frame < at.Length && t >= at[frame]) { yield return Shot($"c4_goal_{tag}_{frame + 1}_{(int)(at[frame] * 1000)}ms"); frame++; }
             yield return null; t += Time.deltaTime;
+            for (int i = 0; i < views.Length; i++)
+            {
+                var p = views[i].transform.position;
+                float v = prevDt > 0f ? (p - lastPos[i]).magnitude / prevDt : 0f;
+                if (v > 2500f) { fast[i]++; speeds.Append($" [{views[i].transform.parent.name} {t:F2}s {v:F0}/s over {(p - lastPos[i]).magnitude:F0}]"); }
+                lastPos[i] = p;
+            }
+            prevDt = Time.deltaTime;
         }
+        Debug.Log("PROBE goal view fast frames:" + speeds);
+        // S3: no swoop across the rink. A far goal view is one cut frame; a near one eases slower than 2500 units/s.
+        for (int i = 0; i < views.Length; i++) Assert.LessOrEqual(fast[i], 1, "goal view flies too fast (frames over 2500 units/s)");
         foreach (var v in views)
         {
             var c = v.transform;
@@ -273,7 +288,7 @@ public class CameraHandlingTest
         }
         // Back to the chase view for the kickoff.
         yield return WaitState("Countdown", 4);
-        yield return Wait(RobotCameraRig.GoalOutTime + 0.4f);
+        yield return Wait(RobotCameraRig.GoalOutTime + 0.7f);   // a longer way back eases slower (GoalMaxSpeed)
         foreach (var v in views)
         {
             Assert.AreEqual(0f, v.GoalWeight, "goal view eased out");
@@ -293,8 +308,8 @@ public class CameraHandlingTest
         var rig = Rig(Blue);
         float off = Quaternion.Angle(rig.transform.rotation, rig.RestRotation);
         Debug.Log($"PROBE mid turn: view trails the nose by {off:F1} deg");
-        Assert.Greater(off, 3f, "the view trails a held turn a little");
-        Assert.Less(off, 45f, "but keeps the nose in view");
+        Assert.Greater(off, 2f, "the view trails a held turn a little");
+        Assert.LessOrEqual(off, RobotCameraRig.MaxYawLag + 1f, "but by 13 deg at most, so the nose stays in view");
         pad.drive = 0f; pad.turn = 0f;
     }
 }

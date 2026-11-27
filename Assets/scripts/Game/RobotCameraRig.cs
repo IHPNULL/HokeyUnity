@@ -17,7 +17,11 @@ public class RobotCameraRig : MonoBehaviour
 {
     // Tuning. Half-lives in seconds: the time to close half of the remaining gap.
     public const float PosHalfLife = 0.06f;     // ~120 units of lag at top speed, closes in ~0.4 s
-    public const float YawHalfLife = 0.07f;     // turns: the view trails the nose a little
+    public const float YawHalfLife = 0.03f;     // turns: the view trails the nose a little (~13° at 300°/s)
+    public const float MaxYawLag = 13f;         // never more, so the nose stays well inside the view
+    public const float GoalCutDistance = 1500f; // a goal view farther than this is a cut, not a flight
+    public const float ShakeArrive = 0.9f;      // the goal shake starts when the view has arrived
+    public const float GoalMaxSpeed = 2300f;    // units/s: an eased goal view never moves faster (smoothstep peak = 1.5 x average)
     public const float SwitchTime = 0.25f;      // robot switch blend
     public const float GoalInTime = 0.7f, GoalOutTime = 0.6f;
     public const float GoalViewBack = 640f, GoalViewUp = 270f, GoalViewSide = 230f, GoalLookUp = 20f;
@@ -32,7 +36,7 @@ public class RobotCameraRig : MonoBehaviour
     Vector3 blendFromPos; Quaternion blendFromRot; float blendT = -1f;
     // Goal view.
     float goalAmt; float goalSide = 1f; bool goalViewSet; Vector3 goalPos; Quaternion goalRot;
-    float shakeT = -1f; int lastGoalSeen;
+    float shakeT = -1f; bool shakePending; int lastGoalSeen; float goalIn = GoalInTime;
 
     // The last pose each team's view showed, for the next camera of that team to blend from.
     static readonly Vector3[] lastPos = new Vector3[2]; static readonly Quaternion[] lastRot = new Quaternion[2];
@@ -101,6 +105,8 @@ public class RobotCameraRig : MonoBehaviour
         {
             followPos = Vector3.Lerp(followPos, p, Damp(PosHalfLife, dt));
             followYaw += Mathf.DeltaAngle(followYaw, target) * Damp(YawHalfLife, dt);
+            float lag = Mathf.DeltaAngle(followYaw, target);
+            if (Mathf.Abs(lag) > MaxYawLag) followYaw = target - Mathf.Sign(lag) * MaxYawLag;
         }
         lastRobotPos = p;
         var yr = Quaternion.Euler(0, followYaw, 0);
@@ -113,14 +119,28 @@ public class RobotCameraRig : MonoBehaviour
         if (Goals.Count != lastGoalSeen)
         {
             lastGoalSeen = Goals.Count;
-            if (st == MatchManager.State.GoalPause) { goalViewSet = false; shakeT = ShakeOn ? 0f : -1f; }
+            if (st == MatchManager.State.GoalPause) { goalViewSet = false; shakePending = ShakeOn; shakeT = -1f; }
         }
         if (st == MatchManager.State.GoalPause)
         {
-            if (!goalViewSet) SetGoalView(pos);
-            goalAmt = Mathf.MoveTowards(goalAmt, 1f, dt / GoalInTime);
+            if (!goalViewSet)
+            {
+                SetGoalView(pos);
+                // From far away (the other end of the rink) a flight would swoop thousands of units
+                // in 0.7 s: cut straight to the goal view instead.
+                float d = (goalPos - pos).magnitude;
+                if (d > GoalCutDistance) goalAmt = 1f;
+                goalIn = Mathf.Max(GoalInTime, 1.5f * d / GoalMaxSpeed);   // longer flights ease slower
+            }
+            goalAmt = Mathf.MoveTowards(goalAmt, 1f, dt / goalIn);
+            if (shakePending && goalAmt >= ShakeArrive) { shakePending = false; shakeT = 0f; }   // shake on arrival, not in flight
         }
-        else if (st != MatchManager.State.Paused) goalAmt = Mathf.MoveTowards(goalAmt, 0f, dt / GoalOutTime);
+        else if (st != MatchManager.State.Paused)
+        {
+            // Back to a chase spot at the other end of the rink (kickoff): cut, don't fly.
+            if (goalViewSet && goalAmt > 0f && (goalPos - pos).magnitude > GoalCutDistance) goalAmt = 0f;
+            goalAmt = Mathf.MoveTowards(goalAmt, 0f, dt / Mathf.Max(GoalOutTime, 1.5f * (goalPos - pos).magnitude / GoalMaxSpeed));
+        }
         if (goalAmt <= 0f) goalViewSet = false;
         float g = Smooth(goalAmt);
         if (g > 0f && goalViewSet) { pos = Vector3.Lerp(pos, goalPos, g); rot = Quaternion.Slerp(rot, goalRot, g); }
