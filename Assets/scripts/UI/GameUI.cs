@@ -30,7 +30,8 @@ public class GameUI : MonoBehaviour
     Text hudHint;
 
     // HUD tool chip, one per local player: tool name, ready / cooldown bar, claw holding.
-    class ToolChip { public GameObject go; public RectTransform rt, fill; public Text name, status; public float total = 1f, lastCd; }
+    // It flashes white once when the tool is ready again (PRONTO / PRONTA after a cooldown).
+    class ToolChip { public GameObject go; public RectTransform rt, fill; public Text name, status; public Image flash; public float total = 1f, lastCd, flashAt = -10f; public int flashes; public RobotTools tools; }
     readonly ToolChip[] chips = new ToolChip[2];   // [0] red, [1] blue
 
     // Pause (offline) / menu overlay (online)
@@ -371,9 +372,16 @@ public class GameUI : MonoBehaviour
             redDots[i] = Dot(b.transform, new Vector2(0.595f - i * 0.04f, 0.16f));
         }
 
+        // Banners sit on a flat ink plate (Graxa) with white text and a bar in the banner's colour, so
+        // they read over confetti and the crowd (art v3: flat ink, no glow).
+        bannerPlate = Img("Banner Plate", hud.transform, BannerInk, round); bannerPlate.raycastTarget = false;
+        bannerBar = Img("Team Bar", bannerPlate.transform, Color.white, round); bannerBar.raycastTarget = false;
+        var bar = bannerBar.rectTransform; bar.anchorMin = Vector2.zero; bar.anchorMax = new Vector2(1, 0); bar.pivot = new Vector2(0.5f, 0);
+        bar.offsetMin = new Vector2(24, 12); bar.offsetMax = new Vector2(-24, 24);
+        bannerPlate.gameObject.SetActive(false);
         bannerText = Label(hud.transform, "", 110, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
-        Fill(bannerText.rectTransform); bannerText.gameObject.AddComponent<Outline>().effectColor = new Color(0, 0, 0, 0.8f);
-        bannerText.rectTransform.anchorMin = new Vector2(0, 0.55f); bannerText.rectTransform.anchorMax = new Vector2(1, 0.75f);
+        Fill(bannerText.rectTransform);
+        SetBannerBand(false);
         countText = Label(hud.transform, "", 220, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
         Fill(countText.rectTransform); countText.gameObject.AddComponent<Outline>().effectColor = new Color(0, 0, 0, 0.8f);
         countText.rectTransform.anchorMin = new Vector2(0, 0.3f); countText.rectTransform.anchorMax = new Vector2(1, 0.6f);
@@ -399,8 +407,16 @@ public class GameUI : MonoBehaviour
         var bar = Img("Bar", bg.transform, Panel2, round).rectTransform;
         bar.anchorMin = Vector2.zero; bar.anchorMax = new Vector2(1, 0); bar.pivot = new Vector2(0.5f, 0); bar.offsetMin = new Vector2(30, 14); bar.offsetMax = new Vector2(-18, 30);
         c.fill = Img("Fill", bar, Accent, round).rectTransform; Fill(c.fill);
+        c.flash = Img("Ready Flash", bg.transform, new Color(1, 1, 1, 0), round); Fill(c.flash.rectTransform);   // on top, flat white
+        c.flash.raycastTarget = false;
         return c;
     }
+
+    public const float ChipFlashTime = 0.2f;
+    public int ChipFlashes(MatchManager.Team t) => chips[(int)t].flashes;                         // tests
+    public float ChipFlashAlpha(MatchManager.Team t) => chips[(int)t].flash ? chips[(int)t].flash.color.a : 0f;
+    public string ChipStatus(MatchManager.Team t) => chips[(int)t].go.activeSelf ? chips[(int)t].status.text : "";
+    public float ChipFill(MatchManager.Team t) => chips[(int)t].fill.anchorMax.x;
 
     // Which robot the local player drives on team t (null: that team has no local player).
     RobotTools LocalTools(MatchManager.Team t)
@@ -431,7 +447,10 @@ public class GameUI : MonoBehaviour
         bool switched = Time.unscaledTime - mm.SwitchedAt(team) < SwitchNoteTime;
         c.name.text = switched ? "ROBÔ " + (mm.HumanIndex(team) + 1) : Tools.Name(tool).ToUpperInvariant();
         float cd = tools.Cooldown;
+        bool sameTool = c.tools == tools;   // a robot switch or new loadout is not "ready again"
+        c.tools = tools;
         if (cd > c.lastCd + 0.05f) c.total = cd;   // a fresh cooldown: its length is the bar's full width
+        bool readyAgain = sameTool && c.lastCd > 0f && cd <= 0f;
         c.lastCd = cd;
         float ready = c.total > 0 ? 1f - Mathf.Clamp01(cd / c.total) : 1f;
         bool remote = NetSession.IsClient;   // the host runs the tools; the joiner doesn't see their state
@@ -440,12 +459,16 @@ public class GameUI : MonoBehaviour
         else if (remote) s = "";
         else if (tool == RobotTool.Claw && tools.Holding) { s = "DISCO PRESO"; col = Spark; ready = 1f; }
         else if (cd > 0f) s = "RECARGA";
-        else if (tool == RobotTool.Claw) { s = "SEM DISCO"; ready = 0f; }
-        else { s = "PRONTO"; col = Accent; }
+        else { s = tool == RobotTool.Claw ? "PRONTA" : "PRONTO"; col = Accent; ready = 1f; }   // the empty claw is ready to grab, not "empty"
         c.status.text = s; c.status.color = col;
         c.fill.parent.gameObject.SetActive(!Tools.IsPassive(tool) && !remote);
         c.fill.anchorMax = new Vector2(ready, 1);
         c.fill.GetComponent<Image>().color = col == Spark ? Spark : cd > 0f ? Dim : Accent;
+
+        // One flat white flash when the tool comes off cooldown.
+        if (readyAgain && !remote && !Tools.IsPassive(tool) && !(tool == RobotTool.Claw && tools.Holding)) { c.flashAt = Time.unscaledTime; c.flashes++; }
+        float since = Time.unscaledTime - c.flashAt;
+        c.flash.color = new Color(1, 1, 1, since < ChipFlashTime ? 0.85f * (1f - since / ChipFlashTime) : 0f);
     }
 
     void BuildPause()
@@ -630,9 +653,35 @@ public class GameUI : MonoBehaviour
         foreach (var screen in new[] { result, pause }) if (screen.TryGetComponent(out CanvasGroup g)) g.interactable = true;
     }
 
+    // Graxa #050F1F at 88 %: white text on it is about 18:1.
+    static readonly Color BannerInk = new Color(0.02f, 0.059f, 0.122f, 0.88f);
+    Image bannerPlate, bannerBar; Color bannerColor = Color.white;
+    public bool BannerOnPlate => bannerPlate && bannerPlate.gameObject.activeSelf;    // tests
+    public Color BannerTextColor => bannerText ? bannerText.color : Color.clear;
+    public Color BannerBarColor => bannerBar ? bannerBar.color : Color.clear;
+    public RectTransform BannerRect => bannerPlate ? bannerPlate.rectTransform : null;
+
+    // Shouts (GOL!, VALENDO!, MORTE SÚBITA!) in the middle band. The DISCO FORA note is smaller and
+    // higher, in the top third, so the puck on the face-off spot stays in sight.
+    void SetBannerBand(bool note)
+    {
+        var rt = bannerText.rectTransform;
+        rt.anchorMin = new Vector2(0, note ? 0.70f : 0.55f); rt.anchorMax = new Vector2(1, note ? 0.85f : 0.75f);
+        bannerText.fontSize = note ? 72 : 110;
+    }
+
     void ShowBanner(string text, Color c)
     {
-        bannerText.text = text; bannerText.color = c; bannerUntil = Time.unscaledTime + 2f;
+        bool note = text == MatchManager.PuckOutText;
+        SetBannerBand(note);
+        bannerText.text = text; bannerText.color = Color.white; bannerColor = c; bannerUntil = Time.unscaledTime + 2f;
+        // The plate hugs the text: 48 px each side, a little room below for the bar.
+        var p = bannerPlate.rectTransform;
+        p.anchorMin = p.anchorMax = new Vector2(0.5f, (bannerText.rectTransform.anchorMin.y + bannerText.rectTransform.anchorMax.y) / 2f);
+        p.pivot = new Vector2(0.5f, 0.5f);
+        p.sizeDelta = new Vector2(bannerText.preferredWidth + 96f, bannerText.fontSize * 1.2f + 36f);
+        p.anchoredPosition = new Vector2(0, -6f);
+        bannerPlate.gameObject.SetActive(true);
     }
 
     void Update()
@@ -655,15 +704,23 @@ public class GameUI : MonoBehaviour
 
             if (mm.state == MatchManager.State.Countdown)
             {
-                int n = Mathf.CeilToInt(3f - mm.stateTime);
+                float len = mm.CountdownLength;   // 3 s, or 2 s for a face-off after DISCO FORA
+                int n = Mathf.CeilToInt(len - mm.stateTime);
                 countText.text = n > 0 ? n.ToString() : "";
-                countText.transform.localScale = Vector3.one * (1f + 0.35f * ((3f - mm.stateTime) % 1f));
+                countText.transform.localScale = Vector3.one * (1f + 0.35f * ((len - mm.stateTime) % 1f));
             }
             else countText.text = "";
 
             float left = bannerUntil - Time.unscaledTime;
             if (left <= 0) bannerText.text = "";
-            else { var c = bannerText.color; c.a = Mathf.Clamp01(left / 0.4f); bannerText.color = c; }
+            else
+            {
+                float a = Mathf.Clamp01(left / 0.4f);
+                bannerText.color = new Color(1, 1, 1, a);
+                bannerPlate.color = new Color(BannerInk.r, BannerInk.g, BannerInk.b, BannerInk.a * a);
+                bannerBar.color = new Color(bannerColor.r, bannerColor.g, bannerColor.b, a);
+            }
+            if (bannerPlate.gameObject.activeSelf != (bannerText.text != "")) bannerPlate.gameObject.SetActive(bannerText.text != "");
 
             UpdateChip(chips[0], MatchManager.Team.Red); UpdateChip(chips[1], MatchManager.Team.Blue);
         }
