@@ -487,3 +487,144 @@ Should fix in this sprint, all small:
 - G10's result line (blue first)
 - the G3 claw grab sound, which was in my acceptance check
 - N5's whiff network event
+
+---
+
+## Sprint 2 verification, 2026-11-27
+
+Branch `ux/sprint-2`, worktree `.claude/worktrees/ux-sprint-2`, at `e3df532`. This is a code
+reading plus the rendered frames in the session scratchpad (`sprint2/`). Nothing was edited or
+run. Each verdict is judged against that finding's own acceptance check and the art rules in
+`Brand/cmo/art-direction-v3.md`.
+
+Frames:
+- The `c1_*`, `c4_*` and `d_*` frames show what they should.
+- The four `merged_*` frames (17:52) show only the HUD on a flat `#314D79` background. That colour
+  is the robot camera's clear colour from the prefab, so a camera renders but draws no scene. It
+  could be the capture harness, or a real bug in the merged build: the camera is on but culled or
+  posed wrong. **Not verified. Render again before merging.** If it reproduces in the editor, it is
+  a blocker.
+
+### Verdicts
+
+- **G2, the goal payoff: PASS** against the acceptance check. New issues: S1, S3, S4.
+  - The puck now rests in the net: `puck.cs` sets `InNet`, damps it by 0.8 per step and counts
+    the goal once, and `Rearm` runs at kickoff. `d_puck_resting_in_net.png` and
+    `d_goal_burst_*.png` show it.
+  - Confetti: 90 flat quads with a 2 px ink outline, unlit, in the team colour, with every fifth
+    one plain paper (`FxPool.GoalBurst`). That follows art rules 2 and 3: no glow, one loud colour.
+  - The goal frame blinks Centelha as a flat colour swap with no emission (`FxTicker.cs`).
+  - The goal camera eases to the scored net in both 1P and 2P (`c4_goal_*`).
+  - Tests: `PuckRestsInNetCountsOnceAndConfettiInScorerColour` and
+    `GoalCameraLooksAtTheScoredGoal`.
+  - Not done: the 0.3 s time-scale dip (it was optional).
+- **G3 / N7, the tool chip: PASS** offline; online is still open.
+  - The chip flashes flat white for 0.2 s when the tool is ready again, and a switch or new
+    loadout doesn't count as "ready again" (`GameUI.cs`, `sameTool`). The empty claw now reads
+    PRONTA with a full bar. The claw grab sound is wired (`RobotTools.cs:115` →
+    `GameSfx.Grab`).
+  - Tests: `ToolChipFlashesOnceWhenReady` and `ClawChipReadsReadyNotEmpty`.
+  - Still open from N6: on the online joiner the chip shows no state.
+- **G5, the camera: PARTIAL.**
+  - The acceptance numbers pass. Impact spin is taken out of the yaw the camera follows
+    (`moverp1.ImpactYawNow`, `RobotCameraRig.cs:95`). A switch blends over 0.25 s with a
+    smoothstep, so the largest single-frame step is about 10 % of the distance.
+  - Tests: `ImpactSpinMovesTheViewMuchLessThanTheRobot`, `SwitchBlendsInAQuarterSecond` and
+    `FollowIsDampedAndCatchesUp`.
+  - But the yaw damping brings a new aiming problem, S2. The playtest question on unease is still
+    open.
+- **G11, the reverse brake: PASS.** `BrakeDecel = 3.5` when the input is against the motion
+  (`moverp1.cs`). That stops in 2.2 / 3.5 = 63 % of the coasting distance, so 37 % shorter.
+  `ReverseBrakesHarderThanCoasting` asserts at least 30 %.
+- **G13, the turn ramp: PASS.**
+  - The first held step turns at 0.4 × 6 = 2.4° (my check: 3° or less), and full rate comes after
+    0.15 s.
+  - AI is excluded (`RampsTurn`). The online remote input does get the ramp, which is right.
+  - Test: `QuickTapTurnsLessThanAHold`.
+- **G14, the face-off: PASS.**
+  - `puck.OutOfPlay` → `MatchManager.OnPuckOut` shows the banner, then runs
+    `Kickoff(FaceoffCountdownTime = 2)`. The 2 s length reaches the joiner through `Ev.Faceoff`.
+    The banner survives the countdown, because it still has more than 1 s left.
+  - Tests: `PuckOutOfRinkGivesNoteAndFaceoff` and `PuckOutOfRinkInMenuJustResets`.
+  - Small differences: the text is "DISCO FORA" without the "!". The banner covers the puck; see S5.
+
+### New feel problems
+
+- **S1, must fix: the confetti hides the "GOL DO AZUL!" banner.**
+  - The confetti rises 125-280 units out of the net (speed 450-1000, drag 3.6). The goal camera
+    looks at the net from 270 units up, so the confetti lands in the upper-middle of the screen.
+    That is the banner's band (anchors 0.55-0.75).
+  - The banner text is the team colour (`BlueColor`) with a thin black outline. On blue confetti,
+    over a red and blue crowd, it breaks up: in `d_goal_burst_0.5s.png` "GOL" and "AZUL!" are cut
+    by the chips.
+  - Fix (art v3: flat, ink): put the banner on a solid ink plate (`#050F1F`, about 85 % opacity,
+    24 px padding) with white text and a team-colour bar. Or set the confetti on a sorting layer
+    under the UI and aim it lower (up-speed range 0.6-1.1).
+  - Check: in the 0.5 s goal frame, the banner letters keep at least 4.5:1 contrast against the
+    plate.
+- **S2, must fix: the view trails the nose by about 30° in a held turn.**
+  - The steady yaw lag is the turn rate × the time constant. The time constant is
+    YawHalfLife / ln 2 = 0.07 / 0.693 = 0.10 s.
+  - At 300°/s that gives about 30° (26° for Trator). Full-screen horizontal FOV is about 66°, so
+    the edge is 33° from centre.
+  - So in a held turn, the nose points almost at the screen edge. The player can't see what they
+    are turning toward. After they let go, the view keeps turning for about 0.3 s, so shots get
+    lined up by trial and error. `c1_mid_turn_1p.png` shows the robot about 30° off the view,
+    with its pocket pointing out of frame.
+  - Fix: set `YawHalfLife = 0.03` (lag about 13°), or keep 0.07 and cap the lag at 12°
+    (`followYaw = target - Clamp(DeltaAngle(followYaw, target), -12, 12)` after the damping).
+    Keep leaving out the impact spin.
+  - Check: in a held 300°/s turn, `|DeltaAngle(cam yaw, robot yaw)|` stays at 13° or less.
+- **S3, should fix: the goal view swoops across the rink.**
+  - Over 0.7 s (smoothstep) the camera flies from the chase pose to the net. If the player was at
+    the far end, that is about 3000 units: an average of 4300 units/s and a peak of about 6400.
+  - The shake (1.4°, 22 Hz, 0.45 s) runs during the flight. In 2P both views fly together. This
+    big move, which the player doesn't control, is the main motion sickness risk added in this
+    sprint.
+  - Fix: if the distance is over 1500 units, cut to the goal view (a hard cut or a 0.15 s fade to
+    ink). Otherwise ease as now. Start the shake only when the view arrives (`goalAmt ≥ 0.9`). Put
+    the existing `RobotCameraRig.ShakeOn` in the options menu.
+  - Check: the camera's speed stays under 2500 units/s in every frame of the goal view.
+- **S4, should fix: the goal frame blink is over before the view arrives.**
+  - The blink is 0.36 s in total (on 0.12, off 0.12, on 0.12, in `FxTicker.cs`). The goal camera
+    takes 0.7 s to arrive, so most players never see it.
+  - Fix: start the blink at 0.5 s, or do 3 blinks of 0.15 s spread over about 1.0 s.
+- **S5, should fix: the "DISCO FORA" banner covers the face-off spot.**
+  - In `d_disco_fora.png` the puck on centre ice sits right behind the letters "O F". In a 2 s
+    countdown, the puck is the one thing the player needs to see.
+  - Fix: for this banner only, move it to the top third (anchors 0.70-0.85) and make it smaller
+    (72 px). Or show the note on the countdown line ("DISCO FORA · 2").
+- **S6, should fix: the camera sits inside other robots in a scrum, and on the far side of the
+  boards.**
+  - The rig has no collision check. The yaw trail swings the camera up to about 165 units sideways
+    at its 330 distance. Near the boards or in a scrum it can end up inside another robot or
+    behind the dasher boards.
+  - This was there before, but S2 makes it worse. Confidence: medium. There are no frames of it.
+  - Fix: sphere-cast (radius 20) from the robot to the wanted camera spot, ignoring the robot's own
+    colliders, and pull the camera in to the hit point (a spring arm). Ease it back out with a
+    0.15 s half-life.
+- **S7, minor (online): the joiner's camera is smoothed twice.**
+  - On the joiner, `moverp1` is disabled, so `ImpactYawNow` is not used and the impact spin is
+    *not* left out (`RobotCameraRig.cs:95`).
+  - The robot pose is already eased by `SmoothRemote` (rate 18/s, so a time constant of about
+    0.055 s). The rig's 0.10 s comes on top, so the yaw lag is about 45° plus network delay.
+  - Fix: on the joiner, use a `YawHalfLife` of 0.02 s and send `impactYaw` in `RobotState`.
+- **S8, minor: the switch blend is very fast across the rink.**
+  - It covers up to about 2000 units in 0.25 s, a peak of about 12 000 units/s. It is short, so it
+    is likely fine, but watch for it in the playtest.
+  - Option: cut instead of blending when the cameras are more than 1500 units apart.
+- **Art check:**
+  - New in this sprint, all within the v3 rules: the confetti (paper, ink outline, unlit), the
+    flat Centelha blink, and the flat white chip flash.
+  - Not from this sprint: the arena's neon cyan and red board strips and the cyan puck rim, which
+    can be seen in every frame, still break rule 2 ("no glow"). Leave that for the art pass.
+
+### Must fix before merge
+
+1. Render the `merged_*` frames again. A scene-less robot camera has to be explained before
+   merging.
+2. **S1:** give the goal banner an ink plate, or keep the confetti out of the banner band.
+3. **S2:** limit the camera's yaw lag to about 13° or less.
+
+Should fix this sprint, all small: S3 (cut on long goal views, shake on arrival), S4 (blink
+timing), S5 (where the DISCO FORA banner sits).
