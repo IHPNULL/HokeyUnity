@@ -35,11 +35,37 @@ public class moverp1 : MonoBehaviour
 
     // Motor: top speed in ~0.25 s. Coasting / braking and sideways grip are weaker,
     // so a robot that gets hit slides before it recovers.
-    const float DriveAccel = 4f, CoastDecel = 2.2f, SideGrip = 2.5f;   // x top speed per second
+    // Reverse against the motion brakes harder than letting go (coasting stays soft so a robot
+    // that gets hit still slides).
+    public const float DriveAccel = 4f, CoastDecel = 2.2f, BrakeDecel = 3.5f, SideGrip = 2.5f;   // x top speed per second
     float spin;      // deg per step from impacts, decays
+
+    // Turn ramp for players (keys are digital): a held turn eases from TurnRampStart to full rate
+    // over TurnRampTime, so a quick tap turns a few degrees and a hold still reaches the top rate.
+    // AI robots skip it (their steering is tuned on the direct rate).
+    public const float TurnRampStart = 0.4f, TurnRampTime = 0.15f;
+    float turnHeld; int turnSign;
+    public bool RampsTurn => !(input is AIRobotInput);
+
+    // World yaw (deg) the impact spin has added lately, fading back to 0: the chase camera
+    // (RobotCameraRig) leaves it out, so a hit twists the robot, not the whole view.
+    public const float ImpactYawHalfLife = 0.25f;
+    float impactYaw, impactYawPrev;
+    public float ImpactYaw => impactYaw;
+    // Interpolated between physics steps, like the Rigidbody pose the camera sees.
+    public float ImpactYawNow => Mathf.Lerp(impactYawPrev, impactYaw, Time.fixedDeltaTime > 0f ? Mathf.Clamp01((Time.time - Time.fixedTime) / Time.fixedDeltaTime) : 1f);
     float hitUntil;  // just hit by another robot: tyres lose grip, the robot slides
 
     static PhysicsMaterial hull;
+
+    // Each robot's chase camera gets the follow rig.
+    void Awake()
+    {
+        var cam = GetComponentInChildren<Camera>(true);
+        if (cam && !cam.GetComponent<RobotCameraRig>()) cam.gameObject.AddComponent<RobotCameraRig>();
+    }
+
+    void OnDisable() { spin = 0f; impactYaw = impactYawPrev = 0f; turnHeld = 0f; turnSign = 0; }
 
     void Start()
     {
@@ -62,12 +88,25 @@ public class moverp1 : MonoBehaviour
         else if (input != null) { drive = input.Drive; turn = input.Turn; Action = input.Action; }
         else { drive = Input.GetAxis(horizontal); turn = Input.GetAxis(vertical); Action = false; }
         if (boost) drive = 1f;   // a boost is a straight charge
-        Horizontal = drive; Vertical = turn;
 
         float dt = Time.fixedDeltaTime;
+        if (RampsTurn)
+        {
+            int sgn = Mathf.Abs(turn) > 0.05f ? (turn > 0f ? 1 : -1) : 0;
+            if (sgn == 0 || sgn != turnSign) turnHeld = 0f;
+            turnSign = sgn;
+            turn *= Mathf.Lerp(TurnRampStart, 1f, turnHeld / TurnRampTime);
+            if (sgn != 0) turnHeld += dt;
+        }
+        Horizontal = drive; Vertical = turn;
+
         spin *= Mathf.Pow(0.85f, dt / RefStep);
+        float spinStep = spin * dt / RefStep;
         // Turn through the Rigidbody (not transform.Rotate) so interpolation and collisions see it.
-        b.MoveRotation(b.rotation * Quaternion.Euler(0, 0, (turn * rot + spin) * dt / RefStep));
+        b.MoveRotation(b.rotation * Quaternion.Euler(0, 0, turn * rot * dt / RefStep + spinStep));
+        // Local Z is the robot's up: a turn about it is a world yaw, signed by which way Z points.
+        impactYawPrev = impactYaw;
+        impactYaw = impactYaw * Mathf.Pow(0.5f, dt / ImpactYawHalfLife) + spinStep * (Vector3.Dot(transform.forward, Vector3.up) >= 0f ? 1f : -1f);
 
         float grip = Mathf.Min(Mathf.Lerp(0.35f, 1f, Grip) * gripMul, 1.2f);   // ice keeps a third of the grip
         if (Time.time < hitUntil) grip *= stunGrip;
@@ -78,7 +117,8 @@ public class moverp1 : MonoBehaviour
 
         float wanted = drive * vel;
         bool pushing = Mathf.Abs(drive) > 0.05f && (Mathf.Sign(wanted) == Mathf.Sign(vf) || Mathf.Abs(vf) < 1f);
-        float accel = (pushing ? DriveAccel * accelMul * (boost ? 2f : 1f) : CoastDecel) * vel * grip;
+        bool braking = Mathf.Abs(drive) > 0.05f && !pushing;   // reverse held against the motion
+        float accel = (pushing ? DriveAccel * accelMul * (boost ? 2f : 1f) : braking ? BrakeDecel : CoastDecel) * vel * grip;
         if (Frozen) accel = 20f * vel;   // countdown / kickoff: stand still
         vf = Mathf.MoveTowards(vf, wanted, accel * dt);
         vs = Mathf.MoveTowards(vs, 0f, SideGrip * sideGripMul * vel * grip * (Frozen ? 8f : 1f) * dt);
