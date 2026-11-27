@@ -475,4 +475,47 @@ public class MatchTest
         GameConfig.format = GameConfig.Format.OneVsOne; mm.ApplyFormat();
     }
 
+    // G10: the result line puts blue first ("Você" in 1 Player), with the brand's x.
+    [UnityTest]
+    public IEnumerator ResultLineShowsBlueFirst([Values(GameConfig.Players.One, GameConfig.Players.Two)] GameConfig.Players players)
+    {
+        yield return Load();
+        GameConfig.players = players; GameConfig.kind = GameConfig.Kind.QuickMatch; GameConfig.goalsPerPeriod = 1; GameConfig.minutesPerPeriod = 5;
+        mm.StartMatch();
+        yield return WaitState("Playing", 5);
+        Blue(); yield return null;                       // blue takes period 1
+        yield return WaitState("Playing", 12);
+        Red(); yield return null;                        // red takes period 2
+        yield return WaitState("Playing", 12);
+        Blue(); yield return null;                       // blue wins 2 x 1
+        yield return WaitState("Result", 6);
+        string line = Find("Result").GetComponentsInChildren<UnityEngine.UI.Text>().Select(t => t.text).First(t => t.StartsWith("Períodos"));
+        Assert.AreEqual(players == GameConfig.Players.One ? "Períodos: Você 2 x 1 Computador" : "Períodos: AZUL 2 x 1 VERMELHO", line);
+        mm.QuitToMenu();
+    }
+
+    // N1 (menus): Space/Enter are Submit and the tool keys, so a fresh result screen ignores Submit
+    // for a moment; after that it works.
+    [UnityTest]
+    public IEnumerator ResultIgnoresSubmitRightAfterItOpens()
+    {
+        yield return Load();
+        GameConfig.players = GameConfig.Players.Two; GameConfig.kind = GameConfig.Kind.QuickMatch; GameConfig.goalsPerPeriod = 1; GameConfig.minutesPerPeriod = 5;
+        mm.StartMatch();
+        for (int p = 0; p < 2; p++) { yield return WaitState("Playing", 12); Blue(); yield return null; }
+        yield return WaitState("Result", 6);
+        static void Submit()
+        {
+            var sel = UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject;
+            Assert.IsNotNull(sel, "a result button has the focus");
+            UnityEngine.EventSystems.ExecuteEvents.Execute(sel, new UnityEngine.EventSystems.BaseEventData(UnityEngine.EventSystems.EventSystem.current), UnityEngine.EventSystems.ExecuteEvents.submitHandler);
+        }
+        float t = 0; while (t < 0.1f) { t += Time.unscaledDeltaTime; yield return null; }
+        Submit(); yield return null;
+        Assert.AreEqual("Result", State, "Submit 0.1 s after the result opens is ignored");
+        while (t < GameUI.SubmitGuardTime + 0.1f) { t += Time.unscaledDeltaTime; yield return null; }
+        Submit(); yield return null;
+        Assert.AreNotEqual("Result", State, "after the guard the button works");
+        mm.QuitToMenu();
+    }
 }

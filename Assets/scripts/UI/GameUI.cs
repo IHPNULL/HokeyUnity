@@ -178,7 +178,7 @@ public class GameUI : MonoBehaviour
                 slotButtons.Add((blue, rows[rows.Count - 1].row.GetComponentsInChildren<Button>(true)));
                 // What the tool does (and whether a key uses it), then the stats in words.
                 var tl = Label(c, "", 24, Color.white, TextAnchor.MiddleLeft); Size(tl, 800, 30); tl.gameObject.name = "Tool Hint";
-                dyn.Add((tl, () => { var r = RobotCatalog.Get(GameConfig.Robots(blue)[slot]); return r ? "   " + Tools.Hint(r.tool) : ""; }, vis));
+                dyn.Add((tl, () => { var r = RobotCatalog.Get(GameConfig.Robots(blue)[slot]); return r ? "   " + Tools.Hint(r.tool, !blue && GameConfig.players == GameConfig.Players.Two && !NetSession.Online ? "Enter" : "Espaço") : ""; }, vis));
                 var st = Label(c, "", 22, Dim, TextAnchor.MiddleLeft); Size(st, 800, 28);
                 dyn.Add((st, () => "   " + RobotCatalog.Stats(RobotCatalog.Get(GameConfig.Robots(blue)[slot])), vis));
             }
@@ -436,7 +436,7 @@ public class GameUI : MonoBehaviour
         float ready = c.total > 0 ? 1f - Mathf.Clamp01(cd / c.total) : 1f;
         bool remote = NetSession.IsClient;   // the host runs the tools; the joiner doesn't see their state
         string s; Color col = Dim;
-        if (Tools.IsPassive(tool)) s = tool == RobotTool.Magnets ? "passivos" : "passiva";
+        if (Tools.IsPassive(tool)) s = tool == RobotTool.Magnets ? "PASSIVOS" : "PASSIVA";
         else if (remote) s = "";
         else if (tool == RobotTool.Claw && tools.Holding) { s = "DISCO PRESO"; col = Spark; ready = 1f; }
         else if (cd > 0f) s = "RECARGA";
@@ -557,7 +557,7 @@ public class GameUI : MonoBehaviour
         else { title.SetActive(false); setup.SetActive(false); robots.SetActive(false); online.SetActive(false); }
         hud.SetActive(!menu);
         bool overlay = mm.OverlayOpen;   // online "pause": a menu over the running game
-        bool pauseWasOpen = pause.activeSelf;
+        bool pauseWasOpen = pause.activeSelf, resultWasOpen = result.activeSelf;
         pause.SetActive(s == MatchManager.State.Paused || overlay);
         pauseTitle.text = overlay ? "MENU" : "PAUSADO";
         btnQuitMenu.SetActive(!NetSession.Online); btnLeaveMatch.SetActive(NetSession.Online);
@@ -565,6 +565,10 @@ public class GameUI : MonoBehaviour
         result.SetActive(s == MatchManager.State.Result);
         if (s == MatchManager.State.Paused || overlay && !pauseWasOpen) Select(pause);
         if (s == MatchManager.State.Result) { FillResult(); Select(result); }
+        // Space and Enter are Submit and also the tool keys: a player still tapping their tool
+        // must not restart or leave by accident, so these buttons wait a moment.
+        if (s == MatchManager.State.Result && !resultWasOpen) GuardSubmit(result);
+        if (overlay && !pauseWasOpen) GuardSubmit(pause);
         if (s == MatchManager.State.Countdown && bannerUntil - Time.unscaledTime < 1f || s == MatchManager.State.Result || menu) { bannerUntil = 0; bannerText.text = ""; }   // a banner under 1 s old (MORTE SÚBITA!) stays
 
         // Scoreboard at the top; banners and the countdown sit on the 2P split line.
@@ -593,7 +597,9 @@ public class GameUI : MonoBehaviour
             resultTitle.text = blueWon ? "AZUL VENCE!" : "VERMELHO VENCE!";
             resultTitle.color = blueWon ? MatchManager.BlueColor : MatchManager.RedColor;
         }
-        resultSub.text = "Períodos   " + mm.periodsRed + "  –  " + mm.periodsBlue;
+        // Blue first, like the HUD and the jumbotron.
+        resultSub.text = one && !NetSession.Online ? "Períodos: Você " + mm.periodsBlue + " x " + mm.periodsRed + " Computador"
+                                                   : "Períodos: AZUL " + mm.periodsBlue + " x " + mm.periodsRed + " VERMELHO";
         bool tour = one && GameConfig.kind == GameConfig.Kind.Tournament;
         if (tour)
         {
@@ -609,6 +615,21 @@ public class GameUI : MonoBehaviour
 
     public string BannerText => bannerText ? bannerText.text : "";   // tests
 
+    public const float SubmitGuardTime = 0.8f;
+    float guardUntil;
+    void GuardSubmit(GameObject screen)
+    {
+        if (!screen.TryGetComponent(out CanvasGroup g)) g = screen.AddComponent<CanvasGroup>();
+        g.interactable = false;
+        guardUntil = Time.unscaledTime + SubmitGuardTime;
+    }
+    void ReleaseGuard()
+    {
+        if (guardUntil <= 0f || Time.unscaledTime < guardUntil) return;
+        guardUntil = 0f;
+        foreach (var screen in new[] { result, pause }) if (screen.TryGetComponent(out CanvasGroup g)) g.interactable = true;
+    }
+
     void ShowBanner(string text, Color c)
     {
         bannerText.text = text; bannerText.color = c; bannerUntil = Time.unscaledTime + 2f;
@@ -617,6 +638,7 @@ public class GameUI : MonoBehaviour
     void Update()
     {
         if (mm == null || hud == null) return;
+        ReleaseGuard();
         if (hud.activeSelf)
         {
             redScore.text = mm.GoalsRed.ToString();

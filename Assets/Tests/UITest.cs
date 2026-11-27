@@ -161,7 +161,7 @@ public class UITest
 
         Picks(true)[0] = "trator"; mm.ApplyLoadouts(); yield return null;
         CollectionAssert.Contains(ChipTexts(), "PÁ");
-        CollectionAssert.Contains(ChipTexts(), "passiva");
+        CollectionAssert.Contains(ChipTexts(), "PASSIVA");
         mm.QuitToMenu();
     }
 
@@ -184,6 +184,9 @@ public class UITest
         Assert.IsTrue(Find("SAIR DA PARTIDA Button").activeInHierarchy);
         Assert.IsFalse(Find("SAIR PARA O MENU Button").activeInHierarchy);
         Assert.IsTrue(KeyboardRobotInput.MenuHasKeys, "the menu takes the keys, the robot stops driving");
+        Assert.IsFalse(Find("Pause").GetComponent<CanvasGroup>().interactable, "a fresh overlay ignores Submit (tool keys)");
+        float g = 0; while (g < GameUI.SubmitGuardTime + 0.1f) { g += Time.unscaledDeltaTime; yield return null; }
+        Assert.IsTrue(Find("Pause").GetComponent<CanvasGroup>().interactable, "then its buttons work");
         mm.TogglePause(); yield return null;
         Assert.IsFalse(Find("Pause").activeInHierarchy, "Esc again closes it");
 

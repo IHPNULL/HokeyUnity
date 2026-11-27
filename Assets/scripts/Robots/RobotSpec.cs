@@ -43,13 +43,14 @@ public static class Tools
     // Pá and Ímãs only change the robot's stats: the tool key does nothing with them.
     public static bool IsPassive(RobotTool t) => t == RobotTool.Plow || t == RobotTool.Magnets;
 
-    // What the tool does and which key, if any, uses it (robot select).
-    public static string Hint(RobotTool t) => t switch
+    // What the tool does and which key, if any, uses it (robot select). key: "Espaço", or "Enter"
+    // for red in 2 Player.
+    public static string Hint(RobotTool t, string key = "Espaço") => t switch
     {
-        RobotTool.Claw => "Garra: segura o disco. Espaço solta um chute.",
-        RobotTool.Booster => "Turbo: Espaço dá uma arrancada (recarga 3 s).",
+        RobotTool.Claw => "Garra: segura o disco. " + key + " solta um chute.",
+        RobotTool.Booster => "Turbo: " + key + " dá uma arrancada (recarga 3 s).",
         RobotTool.Plow => "Pá em V: passiva. Empurra tudo, quase não é empurrado.",
-        RobotTool.Kicker => "Chutador: com o disco no bolso, Espaço dispara.",
+        RobotTool.Kicker => "Chutador: com o disco no bolso, " + key + " dispara.",
         RobotTool.Magnets => "Ímãs: passivos. Gruda no chão, ótimo no gelo.",
         _ => "",
     };
