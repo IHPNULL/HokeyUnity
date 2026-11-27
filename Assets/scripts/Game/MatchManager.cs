@@ -298,15 +298,25 @@ public class MatchManager : MonoBehaviour
         AssignRoles(0); AssignRoles(1);
     }
 
+    // Online the game can't stop for the other player: Esc opens the pause menu as an overlay
+    // (time and state go on) so the player can still leave the match.
+    public bool OverlayOpen { get; private set; }
+    public void CloseOverlay() => OverlayOpen = false;
+
     public void TogglePause()
     {
-        if (NetSession.Online) return;   // no pausing someone else's game
+        if (NetSession.Online)
+        {
+            bool inMatch = state != State.Menu && state != State.Result;
+            if (OverlayOpen || inMatch) { OverlayOpen = !OverlayOpen && inMatch; StateChanged?.Invoke(); }
+            return;
+        }
         if (state == State.Paused) { Time.timeScale = 1f; SetState(beforePause, keepTime: true); }
         else if (state == State.Playing || state == State.Countdown || state == State.GoalPause)
         { beforePause = state; Time.timeScale = 0f; SetState(State.Paused, keepTime: true); }
     }
 
-    public void QuitToMenu() => EnterMenu();
+    public void QuitToMenu() { OverlayOpen = false; EnterMenu(); }
 
     // Tests: jump the period clock.
     public void SetClock(float seconds) => clock = seconds;
