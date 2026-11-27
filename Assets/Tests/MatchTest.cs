@@ -410,4 +410,48 @@ public class MatchTest
         Call("QuitToMenu");
         Cfg("format", "OneVsOne"); Call("ApplyFormat");
     }
+    // G6: in 3x3 the robot you drive carries a team-coloured marker, every robot shows its slot
+    // number, and a switch moves the marker and shows a short banner.
+    [UnityTest]
+    public IEnumerator PlayerMarkerAndSlotNumbers()
+    {
+        yield return Load();
+        Cfg("players", "One"); Cfg("kind", "QuickMatch"); Cfg("difficulty", "Medium");
+        Cfg("goalsPerPeriod", 5); Cfg("minutesPerPeriod", 5); Cfg("arena", 0); Cfg("format", "ThreeVsThree");
+        Call("StartMatch");
+        var blues = Robots("Blue"); var reds = Robots("Red");
+        foreach (var tm in new[] { blues, reds })
+            for (int i = 0; i < 3; i++)
+            {
+                var nums = tm[i].transform.Find("Loadout").GetComponentsInChildren<Transform>(true).Where(t => t.name.StartsWith("Number ")).Select(t => t.name).ToArray();
+                Assert.AreEqual(new[] { "Number " + (i + 1) }, nums, tm[i].name + " slot number");
+            }
+        yield return WaitState("Playing", 5);
+        yield return null;
+
+        var team = System.Enum.Parse(T("MatchManager+Team"), "Blue");
+        int Human() => (int)mm.GetType().GetMethod("HumanIndex").Invoke(mm, new[] { team });
+        GameObject[] Markers() => Resources.FindObjectsOfTypeAll<GameObject>().Where(g => g.name == "Player Marker" && g.scene.IsValid() && g.activeInHierarchy).ToArray();
+        void OnlyOver(GameObject robot)
+        {
+            var m = Markers();
+            Assert.AreEqual(1, m.Length, "one active marker");
+            var d = m[0].transform.position - robot.transform.position;
+            Assert.Less(new Vector2(d.x, d.z).magnitude, 80f, "marker over " + robot.name);
+            Assert.Greater(d.y, 30f, "marker above the robot");
+        }
+        OnlyOver(blues[Human()]);
+
+        Call("SwitchRobot", team);
+        yield return null; yield return null;
+        int h = Human();
+        Assert.AreNotEqual(0, h, "switched");
+        Assert.AreEqual("ROBÔ " + (h + 1), BannerText(), "switch banner");
+        OnlyOver(blues[h]);
+
+        Call("QuitToMenu");
+        yield return null;
+        Assert.AreEqual(0, Markers().Length, "no marker in the menu");
+        Cfg("format", "OneVsOne"); Call("ApplyFormat");
+    }
 }
