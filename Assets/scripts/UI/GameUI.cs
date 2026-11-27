@@ -30,7 +30,8 @@ public class GameUI : MonoBehaviour
     Text hudHint;
 
     // HUD tool chip, one per local player: tool name, ready / cooldown bar, claw holding.
-    class ToolChip { public GameObject go; public RectTransform rt, fill; public Text name, status; public float total = 1f, lastCd; }
+    // It flashes white once when the tool is ready again (PRONTO / PRONTA after a cooldown).
+    class ToolChip { public GameObject go; public RectTransform rt, fill; public Text name, status; public Image flash; public float total = 1f, lastCd, flashAt = -10f; public int flashes; public RobotTools tools; }
     readonly ToolChip[] chips = new ToolChip[2];   // [0] red, [1] blue
 
     // Pause (offline) / menu overlay (online)
@@ -399,8 +400,16 @@ public class GameUI : MonoBehaviour
         var bar = Img("Bar", bg.transform, Panel2, round).rectTransform;
         bar.anchorMin = Vector2.zero; bar.anchorMax = new Vector2(1, 0); bar.pivot = new Vector2(0.5f, 0); bar.offsetMin = new Vector2(30, 14); bar.offsetMax = new Vector2(-18, 30);
         c.fill = Img("Fill", bar, Accent, round).rectTransform; Fill(c.fill);
+        c.flash = Img("Ready Flash", bg.transform, new Color(1, 1, 1, 0), round); Fill(c.flash.rectTransform);   // on top, flat white
+        c.flash.raycastTarget = false;
         return c;
     }
+
+    public const float ChipFlashTime = 0.2f;
+    public int ChipFlashes(MatchManager.Team t) => chips[(int)t].flashes;                         // tests
+    public float ChipFlashAlpha(MatchManager.Team t) => chips[(int)t].flash ? chips[(int)t].flash.color.a : 0f;
+    public string ChipStatus(MatchManager.Team t) => chips[(int)t].go.activeSelf ? chips[(int)t].status.text : "";
+    public float ChipFill(MatchManager.Team t) => chips[(int)t].fill.anchorMax.x;
 
     // Which robot the local player drives on team t (null: that team has no local player).
     RobotTools LocalTools(MatchManager.Team t)
@@ -431,7 +440,10 @@ public class GameUI : MonoBehaviour
         bool switched = Time.unscaledTime - mm.SwitchedAt(team) < SwitchNoteTime;
         c.name.text = switched ? "ROBÔ " + (mm.HumanIndex(team) + 1) : Tools.Name(tool).ToUpperInvariant();
         float cd = tools.Cooldown;
+        bool sameTool = c.tools == tools;   // a robot switch or new loadout is not "ready again"
+        c.tools = tools;
         if (cd > c.lastCd + 0.05f) c.total = cd;   // a fresh cooldown: its length is the bar's full width
+        bool readyAgain = sameTool && c.lastCd > 0f && cd <= 0f;
         c.lastCd = cd;
         float ready = c.total > 0 ? 1f - Mathf.Clamp01(cd / c.total) : 1f;
         bool remote = NetSession.IsClient;   // the host runs the tools; the joiner doesn't see their state
@@ -440,12 +452,16 @@ public class GameUI : MonoBehaviour
         else if (remote) s = "";
         else if (tool == RobotTool.Claw && tools.Holding) { s = "DISCO PRESO"; col = Spark; ready = 1f; }
         else if (cd > 0f) s = "RECARGA";
-        else if (tool == RobotTool.Claw) { s = "SEM DISCO"; ready = 0f; }
-        else { s = "PRONTO"; col = Accent; }
+        else { s = tool == RobotTool.Claw ? "PRONTA" : "PRONTO"; col = Accent; ready = 1f; }   // the empty claw is ready to grab, not "empty"
         c.status.text = s; c.status.color = col;
         c.fill.parent.gameObject.SetActive(!Tools.IsPassive(tool) && !remote);
         c.fill.anchorMax = new Vector2(ready, 1);
         c.fill.GetComponent<Image>().color = col == Spark ? Spark : cd > 0f ? Dim : Accent;
+
+        // One flat white flash when the tool comes off cooldown.
+        if (readyAgain && !remote && !Tools.IsPassive(tool) && !(tool == RobotTool.Claw && tools.Holding)) { c.flashAt = Time.unscaledTime; c.flashes++; }
+        float since = Time.unscaledTime - c.flashAt;
+        c.flash.color = new Color(1, 1, 1, since < ChipFlashTime ? 0.85f * (1f - since / ChipFlashTime) : 0f);
     }
 
     void BuildPause()
@@ -655,9 +671,10 @@ public class GameUI : MonoBehaviour
 
             if (mm.state == MatchManager.State.Countdown)
             {
-                int n = Mathf.CeilToInt(3f - mm.stateTime);
+                float len = mm.CountdownLength;   // 3 s, or 2 s for a face-off after DISCO FORA
+                int n = Mathf.CeilToInt(len - mm.stateTime);
                 countText.text = n > 0 ? n.ToString() : "";
-                countText.transform.localScale = Vector3.one * (1f + 0.35f * ((3f - mm.stateTime) % 1f));
+                countText.transform.localScale = Vector3.one * (1f + 0.35f * ((len - mm.stateTime) % 1f));
             }
             else countText.text = "";
 
