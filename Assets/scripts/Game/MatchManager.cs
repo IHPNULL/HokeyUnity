@@ -52,13 +52,19 @@ public class MatchManager : MonoBehaviour
     AudioSource music; float musicVolume = 0.7f;
     int lastBeep;
 
-    const float CountdownTime = 3f, GoalPauseTime = 2.2f, DecidingGoalPauseTime = 3.5f, PeriodBreakTime = 3.5f, AfterGoalBreakTime = 2.5f;
+    // A face-off after the puck left the rink is quicker than the one that starts a period or follows a goal.
+    public const float CountdownTime = 3f, FaceoffCountdownTime = 2f;
+    const float GoalPauseTime = 2.2f, DecidingGoalPauseTime = 3.5f, PeriodBreakTime = 3.5f, AfterGoalBreakTime = 2.5f;
     // After a period-winning goal the celebration already happened in the goal pause: a shorter break.
     float periodBreak = PeriodBreakTime;
     public float PeriodBreakLength => periodBreak;
     // A goal that wins the period (or the match) still gets its goal pause, a longer one; the period
     // ends when the pause does, so the buzzer and the period banner don't land on top of the horn.
     Team? pendingWinner; float goalPause = GoalPauseTime;
+    // Length of the current countdown (the HUD counts it down; the online joiner gets it from Ev.Faceoff).
+    public float CountdownLength { get; private set; } = CountdownTime;
+    public int Faceoffs { get; private set; }   // out-of-rink face-offs (tests)
+    public const string PuckOutText = "DISCO FORA";
 
     void Awake()
     {
@@ -94,12 +100,13 @@ public class MatchManager : MonoBehaviour
         ArenaTheme.Apply(GameConfig.arena);
         ApplyFormat();
         GameSfx.Init(gameObject);
+        puck.OutOfPlay += OnPuckOut;
         music = refs.music;
         if (music) { music.loop = true; musicVolume = music.volume; if (!music.isPlaying) music.Play(); }
         EnterMenu();
     }
 
-    void OnDestroy() { if (Instance == this) Instance = null; moverp1.Frozen = false; Time.timeScale = 1f; }
+    void OnDestroy() { puck.OutOfPlay -= OnPuckOut; if (Instance == this) Instance = null; moverp1.Frozen = false; Time.timeScale = 1f; }
 
     static GameObject Clone(GameObject src, int n)
     {
@@ -218,12 +225,27 @@ public class MatchManager : MonoBehaviour
         Kickoff();
     }
 
-    void Kickoff()
+    void Kickoff(float countdown = CountdownTime)
     {
         ResetRobots(); ResetPuck();
         moverp1.Frozen = true;
+        CountdownLength = countdown;
+        NetSession.SendEvent(NetSession.Ev.Faceoff, v: countdown);
         SetState(State.Countdown);
     }
+
+    // The puck left the rink during play: say so, and face off again (robots back on their spots,
+    // a short countdown) instead of dropping the puck at centre ice while play goes on.
+    void OnPuckOut()
+    {
+        if (NetSession.IsClient || state != State.Playing) return;   // outside play the puck just goes back on the spot
+        Faceoffs++;
+        Banner?.Invoke(PuckOutText, Color.white);
+        Kickoff(FaceoffCountdownTime);
+    }
+
+    // Online joiner: the host's countdown length.
+    public void NetCountdown(float seconds) { if (seconds > 0f) CountdownLength = seconds; }
 
     AIRobotInput Ai(GameObject r) => r.TryGetComponent(out AIRobotInput a) ? a : r.AddComponent<AIRobotInput>();
 
@@ -416,9 +438,9 @@ public class MatchManager : MonoBehaviour
 
             case State.Countdown:
                 SyncSeen();
-                int n = Mathf.CeilToInt(CountdownTime - stateTime);
+                int n = Mathf.CeilToInt(CountdownLength - stateTime);
                 if (n != lastBeep && n > 0) { lastBeep = n; GameSfx.Beep(); }
-                if (stateTime >= CountdownTime) { moverp1.Frozen = false; lastBeep = 0; GameSfx.Go(); SetState(State.Playing); Banner?.Invoke("VALENDO!", Color.white); }
+                if (stateTime >= CountdownLength) { moverp1.Frozen = false; lastBeep = 0; GameSfx.Go(); SetState(State.Playing); Banner?.Invoke("VALENDO!", Color.white); }
                 break;
 
             case State.Playing:
@@ -457,6 +479,8 @@ public class MatchManager : MonoBehaviour
         Team scorer = r > seenRed ? Team.Red : Team.Blue;
         SyncSeen();
         GameSfx.Horn();
+        PlayGoalFx(scorer);
+        NetSession.SendEvent(NetSession.Ev.Goal, a: (byte)scorer);
         Banner?.Invoke(scorer == Team.Red ? "GOL DO VERMELHO!" : "GOL DO AZUL!", scorer == Team.Red ? RedColor : BlueColor);
 
         bool deciding = suddenDeath || r >= GameConfig.goalsPerPeriod || b >= GameConfig.goalsPerPeriod;
@@ -464,6 +488,19 @@ public class MatchManager : MonoBehaviour
         goalPause = deciding ? DecidingGoalPauseTime : GoalPauseTime;
         moverp1.Frozen = true;
         SetState(State.GoalPause);
+    }
+
+    // The goal moment in the net: flat paper confetti in the scorer's colour out of the scored-on
+    // net, and its frame blinks. Host and online joiner (Ev.Goal) both play it. No camera work here.
+    public void PlayGoalFx(Team scorer)
+    {
+        var net = scorer == Team.Blue ? refs.redGoal : refs.blueGoal;
+        var frame = scorer == Team.Blue ? refs.redGoalVisual : refs.blueGoalVisual;
+        if (!net) return;
+        var at = net.transform.position;
+        var outward = Rink.Center - at; outward.y = 0;
+        FxPool.GoalBurst(at, outward, scorer == Team.Red ? RedColor : BlueColor);
+        if (frame) FxPool.GoalFrameFlash(frame);
     }
 
     void EndPeriodOnTime()
@@ -550,6 +587,7 @@ public class MatchManager : MonoBehaviour
     {
         var pos = puck.originalPos != Vector3.zero ? puck.originalPos : new Vector3(668.3125f, 67.53125f, 390.6067f);
         Place(puckGo, pos, puckGo.transform.rotation);
+        if (puckGo.TryGetComponent(out puck pk)) pk.Rearm();   // out of the net, scoring again
     }
 
     // Each robot carries its own chase camera; the ones of the robots the players drive are on.

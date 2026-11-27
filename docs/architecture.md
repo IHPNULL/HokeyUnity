@@ -47,6 +47,11 @@ Menu → Countdown → Playing ⇄ GoalPause
 - Goals are counted by the puck's trigger hits. `puck.cs` increments the static counters
   `marcadorazul.pontosazul` and `marcadorverm.pontosverm`. `MatchManager.CheckGoals` compares them
   against the values it last saw.
+- A goal during play leaves the puck in the net (`puck.InNet`, damped to rest) for the goal pause,
+  and no second goal counts until `Kickoff` puts it back on the spot (`puck.Rearm`). The goal plays
+  `FxPool.GoalBurst` (flat paper confetti in the scorer's colour) and `FxPool.GoalFrameFlash`.
+- A puck that leaves the rink during play raises `puck.OutOfPlay`: the "DISCO FORA" banner and a
+  face-off with a 2 s countdown (`MatchManager.CountdownLength`).
 - `moverp1.Frozen` holds every robot still during menus, countdowns and goal pauses.
 - UI hooks: the `StateChanged` and `Banner` events. Banners are also sent to the online peer.
 
@@ -100,7 +105,7 @@ NetworkObjects are used. Everything goes through named custom messages:
 | Pick | both | robot picks |
 | Input | client → host | drive, turn, action |
 | Snapshot | host → client, 25/s | robot and puck positions, clock, score |
-| Event | host → client | banner, horn, buzzer, beep, kick, impact sounds |
+| Event | host → client | banner, horn, buzzer, beep, kick, impact sounds, goal effects, face-off countdown length |
 
 The host is authoritative: it runs the physics, the AI and the score, and plays blue. The client
 plays red, and between snapshots it smooths the remote state (`MatchManager.SmoothRemote`).
