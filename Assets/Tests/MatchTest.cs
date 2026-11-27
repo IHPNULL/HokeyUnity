@@ -394,4 +394,20 @@ public class MatchTest
         Assert.GreaterOrEqual(shown, 1.5f, "MORTE SÚBITA! banner visible after the countdown starts");
         Call("QuitToMenu");
     }
+    // G7: difficulty sets the opponent; the player's own AI teammates are never below Médio.
+    [UnityTest]
+    public IEnumerator TeammateAIIsAtLeastMedium([Values("Easy", "Medium", "Hard")] string diff, [Values("One", "Two")] string players)
+    {
+        yield return Load();
+        Cfg("players", players); Cfg("kind", "QuickMatch"); Cfg("difficulty", diff); Cfg("format", "ThreeVsThree");
+        Call("StartMatch");
+        float Speed(GameObject r) { var a = r.GetComponent(T("AIRobotInput")); return (float)a.GetType().GetField("speedFraction").GetValue(a); }
+        float want = diff == "Easy" ? 0.55f : diff == "Medium" ? 0.78f : 0.97f;
+        float mate = Mathf.Max(0.78f, want);
+        var blues = Robots("Blue"); var reds = Robots("Red");
+        for (int i = 1; i < 3; i++) Assert.AreEqual(mate, Speed(blues[i]), 1e-4f, "blue teammate " + i);
+        for (int i = players == "One" ? 0 : 1; i < 3; i++) Assert.AreEqual(players == "One" ? want : mate, Speed(reds[i]), 1e-4f, "red AI " + i);
+        Call("QuitToMenu");
+        Cfg("format", "OneVsOne"); Call("ApplyFormat");
+    }
 }

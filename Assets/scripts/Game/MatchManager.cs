@@ -196,12 +196,15 @@ public class MatchManager : MonoBehaviour
         bool onePlayer = GameConfig.players == GameConfig.Players.One && !NetSession.Online;
         human[0] = onePlayer ? -1 : 0; human[1] = 0;
         attacker[0] = attacker[1] = -1;
+        // Difficulty is for the opponent: a player's own AI teammates are at least Médio.
+        var diff = GameConfig.difficulty;
+        var mates = diff < GameConfig.Difficulty.Medium ? GameConfig.Difficulty.Medium : diff;
         for (int t = 0; t < 2; t++)
             for (int i = 0; i < 3; i++)
             {
                 var r = teams[t][i];
                 var a = Ai(r); a.puck = puckGo.transform; a.blueTeam = t == 1; a.role = AIRobotInput.Role.Attack;
-                a.SetDifficulty(GameConfig.difficulty);
+                a.SetDifficulty(human[t] >= 0 ? mates : diff);
             }
         for (int t = 0; t < 2; t++) Control(t, human[t]);
         SetCameras(menu: false);
