@@ -9,9 +9,9 @@ using UnityEngine.TestTools;
 public class PhysicsProbeTest
 {
     static GameObject Find(string name) => Resources.FindObjectsOfTypeAll<GameObject>().First(g => g.name == name && g.scene.IsValid());
-    static System.Type T(string n) => System.Type.GetType(n + ", Assembly-CSharp");
-    static Vector3 W(float x, float z, float y = 0f) => (Vector3)System.Type.GetType("Rink, Assembly-CSharp").GetMethod("W").Invoke(null, new object[] { x, z, y });   // scene -> stretched rink
-    static float Rk(string p) => (float)System.Type.GetType("Rink, Assembly-CSharp").GetProperty(p).GetValue(null);
+    static System.Type T(string n) => System.Type.GetType(n + ", Puckbots");
+    static Vector3 W(float x, float z, float y = 0f) => (Vector3)System.Type.GetType("Rink, Puckbots").GetMethod("W").Invoke(null, new object[] { x, z, y });   // scene -> stretched rink
+    static float Rk(string p) => (float)System.Type.GetType("Rink, Puckbots").GetProperty(p).GetValue(null);
 
 
     GameObject puck, red, blue;
@@ -74,6 +74,18 @@ public class PhysicsProbeTest
         var glass = Find("Glass").GetComponent<Collider>().sharedMaterial;
         Assert.IsNotNull(glass, "boards have a physics material");
         Assert.GreaterOrEqual(glass.bounciness, 0.5f, "boards are bouncy");
+    }
+
+    // A hit puck keeps most of its speed: low air drag, near-frictionless contact with the floor.
+    [UnityTest]
+    public IEnumerator PuckKeepsItsSpeed()
+    {
+        yield return Setup();
+        red.SetActive(false); blue.SetActive(false);
+        var c = W(668, 400);
+        yield return Shoot(new Vector3(c.x - 600, 0, c.z), new Vector3(1000, 0, 0), 0.6f);
+        Debug.Log($"PROBE puck slide: {prb.linearVelocity.magnitude:F0} after 0.6 s from 1000");
+        Assert.Greater(prb.linearVelocity.magnitude, 880f, "puck slows down too fast");
     }
 
     [UnityTest]

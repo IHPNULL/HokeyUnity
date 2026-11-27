@@ -15,7 +15,7 @@ public class GameUI : MonoBehaviour
     RectTransform root;
 
     GameObject title, setup, robots, online, hud, pause, result;
-    InputField ipField; Text onlineStatus;
+    InputField ipField; Text onlineStatus; Button copyButton; Text copyLabel; float copiedUntil;
     readonly List<(bool blue, Button[] buttons)> slotButtons = new();
     readonly List<(Text text, Func<string> get, Func<bool> visible)> dyn = new();   // robot screen labels
     Button startButton; Text robotsHint;
@@ -202,8 +202,8 @@ public class GameUI : MonoBehaviour
     {
         online = Stretch("Online", root);
         var panel = Img("Panel", online.transform, Bg, round);
-        var pr = panel.rectTransform; pr.anchorMin = pr.anchorMax = new Vector2(0.5f, 0.5f); pr.sizeDelta = new Vector2(1100, 780);
-        var col = Column("Col", panel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(1000, 720), 18);
+        var pr = panel.rectTransform; pr.anchorMin = pr.anchorMax = new Vector2(0.5f, 0.5f); pr.sizeDelta = new Vector2(1100, 860);
+        var col = Column("Col", panel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(1000, 800), 18);
         var h = Label(col, "JOGAR ONLINE", 60, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Size(h, 1000, 84);
         var info = Label(col, "Um jogador hospeda (AZUL) e o outro entra (VERMELHO).\nPelo CÓDIGO funciona pela internet, sem configurar o roteador. Na mesma rede também dá pelo IP.", 24, Dim, TextAnchor.MiddleCenter); Size(info, 1000, 80);
         var hostRow = RowGroup("Host", col, 1000, 84, 20);
@@ -220,6 +220,8 @@ public class GameUI : MonoBehaviour
         try { ipField.text = PlayerPrefs.GetString("lastHostIP", ""); } catch { }
         Btn(joinRow, "ENTRAR", Join, 300, 76, false);
         onlineStatus = Label(col, "", 28, Accent, TextAnchor.MiddleCenter, FontStyle.Bold); Size(onlineStatus, 1000, 110);
+        copyButton = Btn(col, "COPIAR CÓDIGO", CopyShareText, 420, 72, true);
+        copyLabel = copyButton.GetComponentInChildren<Text>();
         Btn(col, "VOLTAR", BackFromOnline, 300, 72, false, ghost: true);
         online.SetActive(false);
     }
@@ -281,6 +283,12 @@ public class GameUI : MonoBehaviour
         if (!onlineStatus) return;
         onlineStatus.text = NetSession.Status;
         onlineStatus.color = dropShown != "" && NetSession.Status == dropShown ? Spark : Accent;   // a drop reason reads as a warning
+        if (copyButton)
+        {
+            bool show = ShareText() != "" && !NetSession.PeerConnected;
+            copyButton.gameObject.SetActive(show);
+            if (show && Time.unscaledTime >= copiedUntil) copyLabel.text = NetSession.JoinCode != "" ? "COPIAR CÓDIGO" : "COPIAR IP";
+        }
     }
 
     // The other player left (or the link dropped): stay on the online screen with the reason.
@@ -289,6 +297,17 @@ public class GameUI : MonoBehaviour
         dropShown = NetSession.LastDropReason; NetSession.LastDropReason = "";
         title.SetActive(false); setup.SetActive(false); robots.SetActive(false);
         online.SetActive(true); RefreshOnline(); Select(online);
+    }
+
+    // What the host shares: the Relay join code, or the LAN IP when hosting on the network.
+    static string ShareText() => !NetSession.IsHost ? "" : NetSession.JoinCode != "" ? NetSession.JoinCode : NetSession.LocalIP();
+
+    void CopyShareText()
+    {
+        var t = ShareText(); if (t == "") return;
+        GUIUtility.systemCopyBuffer = t;
+        copyLabel.text = "COPIADO!"; copiedUntil = Time.unscaledTime + 1.5f;
+        CancelInvoke(nameof(RefreshOnline)); Invoke(nameof(RefreshOnline), 1.6f);
     }
 
     // Connection events: a player joined (host -> setup), connected (joiner -> robots), or the link dropped.

@@ -89,8 +89,12 @@ public class RobotTools : MonoBehaviour
     public bool InPocket(Vector3 world, float reach = 1f)
     {
         var l = transform.InverseTransformPoint(world);   // chassis local (scale removed)
-        return Mathf.Abs(l.x) < RobotLoadout.ArmInner + 0.05f && l.y < RobotLoadout.PocketBack + 0.05f && l.y > RobotLoadout.ArmTip * reach - 0.1f;
+        return Mathf.Abs(l.x) < RobotLoadout.ArmInner + 0.05f && l.y < PocketBack + 0.05f && l.y > RobotLoadout.ArmTip * reach - 0.1f;
     }
+
+    // Back wall of this robot's pocket (chassis local y) and where a puck resting against it sits.
+    public float PocketBack => RobotLoadout.BackFor(Tool);
+    public float CradleY => PocketBack - 0.32f;
 
     // Claw: a puck in the pocket follows the robot while it isn't turning hard or getting hit.
     void Cradle()
@@ -102,13 +106,13 @@ public class RobotTools : MonoBehaviour
         // Only a puck deep in the pocket, while the robot is really driving (pinned against the
         // boards the cradle would just squeeze the puck out sideways).
         var l = transform.InverseTransformPoint(p.position);
-        bool inside = InPocket(p.position) && l.y > -0.55f;
+        bool inside = InPocket(p.position) && l.y > PocketBack - 0.55f;
         float spin = Mathf.Abs(mover.Vertical) * mostradado.rotaao * mover.turnMul;   // deg per 50 Hz step
         bool slip = (pv - rv).magnitude > 1100f || spin > 7.5f || rv.magnitude < 120f;
         if (!inside || slip) { Holding = false; return; }
         Holding = true;
         // Pull the puck to the cradle spot (just ahead of the body front) and carry it.
-        Vector3 spot = Local(0f, RobotLoadout.PocketBack - 0.38f); spot.y = p.position.y;
+        Vector3 spot = Local(0f, CradleY); spot.y = p.position.y;
         Vector3 want = rv + Vector3.ClampMagnitude((spot - p.position) * 10f, 300f);
         Vector3 nv = Vector3.Lerp(pv, want, 0.35f); nv.y = p.linearVelocity.y;
         p.linearVelocity = nv;

@@ -29,6 +29,7 @@ public class MatchManager : MonoBehaviour
 
     public static readonly Color RedColor = new Color(0.95f, 0.30f, 0.30f), BlueColor = new Color(0.30f, 0.58f, 1f);
 
+    SceneRefs refs;
     GameObject jogando, red, blue, puckGo;
     Camera redCam, blueCam, menuCam;
     Rect redRect, blueRect;
@@ -61,20 +62,23 @@ public class MatchManager : MonoBehaviour
         Instance = this;
         if (!GetComponent<NetSession>()) gameObject.AddComponent<NetSession>();
         Banner += (t, c) => NetSession.SendEvent(NetSession.Ev.Banner, t, c);   // host -> joiner
-        jogando = Find("JOGANDO");
-        red = Find("unidadeverm"); blue = Find("Unidadeazul"); puckGo = Find("PUCK");
+        refs = SceneRefs.Current;
+        if (!refs) throw new Exception("MatchManager: no SceneRefs in the scene (add one to 'Game' and run Puckbots > Wire Scene References)");
+        refs.Require();
+        jogando = refs.arenaRoot.gameObject;
+        red = refs.redRobot; blue = refs.blueRobot; puckGo = refs.puck.gameObject;
         redCam = red.GetComponentInChildren<Camera>(true); blueCam = blue.GetComponentInChildren<Camera>(true);
         redRect = redCam.rect; blueRect = blueCam.rect;
         redStart = red.transform.position; redRot = red.transform.rotation;
         blueStart = blue.transform.position; blueRot = blue.transform.rotation;
-        var mc = transform.Find("Menu Camera"); if (mc) menuCam = mc.GetComponent<Camera>();
+        menuCam = refs.menuCamera;
         if (!red.TryGetComponent(out ai)) ai = red.AddComponent<AIRobotInput>();
         ai.puck = puckGo.transform;
         ai.enabled = false;
-        arena = jogando.transform.Find("arena");
+        arena = refs.arena;
         puckGo.transform.SetParent(jogando.transform, true);   // the rink stretches in 3x3, the puck doesn't
-        var pl = jogando.transform.Find("cenario externo/placar"); if (pl) { placar = pl; placarPos = pl.position; }
-        var lights = jogando.transform.Find("Lighting");
+        if (refs.scoreboard) { placar = refs.scoreboard; placarPos = placar.position; }
+        var lights = refs.lighting;
         floods = lights ? System.Array.FindAll(lights.GetComponentsInChildren<Light>(true), l => l.type == LightType.Spot) : new Light[0];
         floodPos = System.Array.ConvertAll(floods, l => l.transform.position);
         teams[0] = new[] { red, Clone(red, 2), Clone(red, 3) };
@@ -87,8 +91,8 @@ public class MatchManager : MonoBehaviour
         ArenaTheme.Apply(GameConfig.arena);
         ApplyFormat();
         GameSfx.Init(gameObject);
-        foreach (var r in gameObject.scene.GetRootGameObjects())
-            if (r.name == "Audio Source" && r.TryGetComponent(out music)) { music.loop = true; musicVolume = music.volume; if (!music.isPlaying) music.Play(); }
+        music = refs.music;
+        if (music) { music.loop = true; musicVolume = music.volume; if (!music.isPlaying) music.Play(); }
         EnterMenu();
     }
 
@@ -129,23 +133,18 @@ public class MatchManager : MonoBehaviour
     // opening leaves beside a goal.
     void SetupRealSizeGoals()
     {
-        foreach (var n in new[] { "gol", "gol (1)" })
+        foreach (var (vis, trig) in new[] { (refs.redGoalVisual, refs.redGoal.transform), (refs.blueGoalVisual, refs.blueGoal.transform) })
         {
-            var vis = arena ? arena.Find(n + " Visual") : null; var trig = arena ? arena.Find(n) : null;
-            if (!vis) continue;
-            if (trig) trig.SetParent(vis, true);
+            trig.SetParent(vis, true);
             Rink.KeepSize(vis);
         }
         // Rounded boards and floor, generated per rink size (the scene's stretched boards and
         // square floor are retired; the floor plane keeps only its collider).
-        var boards = arena ? arena.Find("policarbonato") : null;
-        var plane = arena ? arena.Find("Plane") : null;
-        RinkBuilder.Setup(jogando.transform,
-            plane ? plane.GetComponent<Renderer>().sharedMaterial : null,
-            boards ? boards.GetComponent<Renderer>().sharedMaterial : null,
-            boards ? boards.GetComponent<Collider>().sharedMaterial : null);
-        if (boards) { boards.GetComponent<Renderer>().enabled = false; boards.GetComponent<Collider>().enabled = false; }
-        if (plane) plane.GetComponent<Renderer>().enabled = false;
+        var boards = refs.boards; var plane = refs.floor;
+        var boardsCol = boards.GetComponent<Collider>();
+        RinkBuilder.Setup(jogando.transform, plane.sharedMaterial, boards.sharedMaterial, boardsCol.sharedMaterial);
+        boards.enabled = false; boardsCol.enabled = false;
+        plane.enabled = false;
     }
 
     // Robot picks (GameConfig.blueRobots / redRobots) -> stats, size and tool on each robot.
@@ -156,13 +155,6 @@ public class MatchManager : MonoBehaviour
             var ids = GameConfig.Robots(t == 1);
             for (int i = 0; i < 3; i++) RobotLoadout.Apply(teams[t][i], RobotCatalog.Get(ids[i]), i);
         }
-    }
-
-    static GameObject Find(string n)
-    {
-        foreach (var g in Resources.FindObjectsOfTypeAll<GameObject>())
-            if (g.name == n && g.scene.IsValid()) return g;
-        throw new Exception("MatchManager: missing " + n);
     }
 
     // ---- flow -------------------------------------------------------------------------------

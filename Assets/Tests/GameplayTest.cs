@@ -9,7 +9,7 @@ using UnityEngine.TestTools;
 public class GameplayTest
 {
     static int Score(string type, string field) =>
-        (int)System.Type.GetType(type + ", Assembly-CSharp").GetField(field, BindingFlags.Public | BindingFlags.Static).GetValue(null);
+        (int)System.Type.GetType(type + ", Puckbots").GetField(field, BindingFlags.Public | BindingFlags.Static).GetValue(null);
 
     static GameObject Find(string name) =>
         Resources.FindObjectsOfTypeAll<GameObject>().First(g => g.name == name && g.scene.IsValid());
@@ -24,6 +24,11 @@ public class GameplayTest
         puck.SetActive(true);
         Assert.IsNotNull(Find("gol").GetComponent<Collider>(), "gol collider");
         Assert.IsNotNull(Find("gol (1)").GetComponent<Collider>(), "gol (1) collider");
+        var refs = SceneRefs.Current;
+        Assert.IsNotNull(refs, "SceneRefs in the scene");
+        Assert.DoesNotThrow(refs.Require, "SceneRefs fully wired");
+        Assert.AreEqual(MatchManager.Team.Red, refs.redGoal.owner, "\"gol\" is red's net");
+        Assert.AreEqual(MatchManager.Team.Blue, refs.blueGoal.owner, "\"gol (1)\" is blue's net");
 
         yield return new WaitForSeconds(2f);
         Debug.Log("TEST puck after settle: " + puck.transform.position);
