@@ -21,17 +21,19 @@ public class puck : MonoBehaviour
         ResetToCenter();
     }
 
-    // Goals are trigger volumes inside each net ("gol" = red's goal, "gol (1)" = blue's goal).
-    void OnTriggerEnter(Collider other) => CheckGoal(other.gameObject.name);
+    // Goals are trigger volumes inside each net, marked with a Goal component.
+    void OnTriggerEnter(Collider other) => CheckGoal(other.gameObject);
 
     // Kept for scenes where the goal volume is still a solid collider.
-    void OnCollisionEnter(Collision col) => CheckGoal(col.gameObject.name);
+    void OnCollisionEnter(Collision col) => CheckGoal(col.gameObject);
 
-    void CheckGoal(string goalName)
+    void CheckGoal(GameObject hit)
     {
         if (!enabled) return;   // online joiner: the host decides goals (trigger messages reach disabled scripts)
-        if (goalName == "gol") { enter = true; marcadorazul.pontosazul++; ResetToCenter(); }
-        else if (goalName == "gol (1)") { enter = true; marcadorverm.pontosverm++; ResetToCenter(); }
+        if (!hit.TryGetComponent(out Goal goal)) return;
+        enter = true;
+        if (goal.Scorer == MatchManager.Team.Blue) marcadorazul.pontosazul++; else marcadorverm.pontosverm++;
+        ResetToCenter();
     }
 
     // Keep the puck in play: hard hits off the robots' wedge noses can pop it up and over the

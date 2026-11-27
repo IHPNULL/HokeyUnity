@@ -60,35 +60,24 @@ public static partial class ArenaTheme
         ArenaDressing.ApplyTheme(Current, key, floods);   // neon accents + darker bowl
     }
 
-    static GameObject FindPath(string path)
-    {
-        foreach (var g in Resources.FindObjectsOfTypeAll<GameObject>())
-        {
-            if (!g.scene.IsValid()) continue;
-            string p = g.name; for (var t = g.transform.parent; t; t = t.parent) p = t.name + "/" + p;
-            if (p == path) return g;
-        }
-        return null;
-    }
-
     static bool Cache()
     {
         if (cached && floor) return true;
-        var plane = FindPath("JOGANDO/arena/Plane"); if (!plane) return false;
-        woodMat = plane.GetComponent<Renderer>().sharedMaterial;
-        floor = RinkBuilder.Floor ? RinkBuilder.Floor : plane.GetComponent<Renderer>();   // the generated rounded floor
+        var refs = SceneRefs.Current; if (!refs || !refs.floor) return false;
+        var plane = refs.floor;
+        woodMat = plane.sharedMaterial;
+        floor = RinkBuilder.Floor ? RinkBuilder.Floor : plane;   // the generated rounded floor
         floorCol = plane.GetComponent<Collider>(); woodPhys = floorCol.sharedMaterial;
         icePhys = new PhysicsMaterial("Ice") { dynamicFriction = 0.03f, staticFriction = 0.03f, bounciness = 0f, frictionCombine = PhysicsMaterialCombine.Minimum };
-        key = FindPath("JOGANDO/Lighting/Key Light").GetComponent<Light>();
-        floods = FindPath("JOGANDO/Lighting").GetComponentsInChildren<Light>(true);
+        key = refs.keyLight;
+        floods = refs.lighting ? refs.lighting.GetComponentsInChildren<Light>(true) : new Light[0];
         floods = System.Array.FindAll(floods, l => l != key && l.type == LightType.Spot);
         keyColor = key.color; keyInt = key.intensity;
         floodColor = floods.Length > 0 ? floods[0].color : Color.white; floodInt = floods.Length > 0 ? floods[0].intensity : 1f;
         amSky = RenderSettings.ambientSkyColor; amEq = RenderSettings.ambientEquatorColor; amGround = RenderSettings.ambientGroundColor;
-        var volGo = FindPath("Global Volume");
         // .profile = a per-session copy, so play mode never edits the asset on disk.
-        if (volGo && volGo.GetComponent<Volume>().profile.TryGet(out grade)) { gradeFilter = grade.colorFilter.value; gradeExposure = grade.postExposure.value; }
-        puckRb = (FindPath("JOGANDO/arena/PUCK") ?? FindPath("JOGANDO/PUCK")).GetComponent<Rigidbody>();
+        if (refs.globalVolume && refs.globalVolume.profile.TryGet(out grade)) { gradeFilter = grade.colorFilter.value; gradeExposure = grade.postExposure.value; }
+        puckRb = refs.puck;
 
         iceMat = new Material(woodMat) { name = "Ice (runtime)" };
         iceMat.SetTexture("_BaseMap", IceTexture()); iceMat.SetTextureScale("_BaseMap", new Vector2(5, 2));
@@ -98,9 +87,9 @@ public static partial class ArenaTheme
         steelMat.SetTexture("_BaseMap", PlateTexture()); steelMat.SetTextureScale("_BaseMap", new Vector2(36, 15));
         steelMat.SetColor("_BaseColor", new Color(0.78f, 0.80f, 0.84f)); steelMat.SetFloat("_Smoothness", 0.55f); steelMat.SetFloat("_Metallic", 0.75f);
 
-        var arena = FindPath("JOGANDO/arena").transform;
+        var arena = refs.arena;
         iceLines = BuildIceLines(arena);
-        pillars = BuildPillars(arena);
+        pillars = BuildPillars(arena, refs.boards.GetComponent<Collider>().sharedMaterial);
         cached = true;
         return true;
     }
@@ -187,10 +176,9 @@ public static partial class ArenaTheme
 
     // ---- Fábrica ----------------------------------------------------------------------------
 
-    static GameObject BuildPillars(Transform arena)
+    static GameObject BuildPillars(Transform arena, PhysicsMaterial boards)
     {
         var root = new GameObject("Fabrica Pillars"); root.transform.SetParent(arena, false);
-        var boards = FindPath("JOGANDO/arena/policarbonato").GetComponent<Collider>().sharedMaterial;
         var steel = new Material(woodMat) { name = "Pillar" };
         steel.SetTexture("_BaseMap", HazardTexture()); steel.SetTextureScale("_BaseMap", new Vector2(3, 1));
         steel.SetColor("_BaseColor", Color.white); steel.SetFloat("_Smoothness", 0.5f); steel.SetFloat("_Metallic", 0.4f);

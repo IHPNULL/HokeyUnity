@@ -1095,6 +1095,7 @@ GameObject:
   m_Component:
   - component: {fileID: 385923867}
   - component: {fileID: 385923868}
+  - component: {fileID: 385923869}
   m_Layer: 0
   m_Name: gol (1)
   m_TagString: GolA
@@ -1138,6 +1139,19 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 188, y: 110, z: 520}
   m_Center: {x: 0, y: 0, z: 0}
+--- !u!114 &385923869
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 385923866}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6458a43ab0b784adf989791ca21e68ea, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Puckbots::Goal
+  owner: 1
 --- !u!1 &410206354
 GameObject:
   m_ObjectHideFlags: 0
@@ -1567,6 +1581,7 @@ GameObject:
   - component: {fileID: 626839223}
   - component: {fileID: 626839222}
   - component: {fileID: 626839221}
+  - component: {fileID: 626839224}
   m_Layer: 0
   m_Name: Game
   m_TagString: Untagged
@@ -1614,6 +1629,35 @@ Transform:
   - {fileID: 1440815173}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &626839224
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 626839220}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 229f396a7cbf74beb82da9c35c9f6c3f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Puckbots::SceneRefs
+  arenaRoot: {fileID: 634081628}
+  arena: {fileID: 1416634708}
+  floor: {fileID: 1633874468}
+  boards: {fileID: 1517576578}
+  redGoal: {fileID: 2035876777}
+  blueGoal: {fileID: 385923869}
+  redGoalVisual: {fileID: 511684716}
+  blueGoalVisual: {fileID: 1792745223}
+  scoreboard: {fileID: 579334658}
+  redRobot: {fileID: 957418361}
+  blueRobot: {fileID: 1840225713}
+  puck: {fileID: 5650515550003401817}
+  lighting: {fileID: 1732097881}
+  keyLight: {fileID: 356394525}
+  globalVolume: {fileID: 878562892}
+  menuCamera: {fileID: 1440815176}
+  music: {fileID: 161648521}
 --- !u!1 &633950356
 GameObject:
   m_ObjectHideFlags: 0
@@ -3215,6 +3259,12 @@ MonoBehaviour:
     m_VarianceClampScale: 0.9
     m_ContrastAdaptiveSharpening: 0
   m_Version: 2
+--- !u!1 &957418361 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 3398004906584745595, guid: a241f64cd4389cd469a1afae3f5d76da,
+    type: 3}
+  m_PrefabInstance: {fileID: 957418358}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1 &976455202
 GameObject:
   m_ObjectHideFlags: 0
@@ -4780,6 +4830,12 @@ PrefabInstance:
       insertIndex: -1
       addedObject: {fileID: 198822425}
   m_SourcePrefab: {fileID: 100100000, guid: 3d6c0627b8417d84fa173162330f13a0, type: 3}
+--- !u!23 &1517576578 stripped
+MeshRenderer:
+  m_CorrespondingSourceObject: {fileID: -1504981713932161579, guid: 3d6c0627b8417d84fa173162330f13a0,
+    type: 3}
+  m_PrefabInstance: {fileID: 1517576577}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1 &1519413677
 GameObject:
   m_ObjectHideFlags: 0
@@ -6431,6 +6487,12 @@ MonoBehaviour:
     m_VarianceClampScale: 0.9
     m_ContrastAdaptiveSharpening: 0
   m_Version: 2
+--- !u!1 &1840225713 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 3398004906584745595, guid: a241f64cd4389cd469a1afae3f5d76da,
+    type: 3}
+  m_PrefabInstance: {fileID: 1840225710}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1 &1902616778
 GameObject:
   m_ObjectHideFlags: 0
@@ -6826,6 +6888,7 @@ GameObject:
   m_Component:
   - component: {fileID: 2035876775}
   - component: {fileID: 2035876776}
+  - component: {fileID: 2035876777}
   m_Layer: 0
   m_Name: gol
   m_TagString: golV
@@ -6869,6 +6932,19 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 188, y: 110, z: 520}
   m_Center: {x: 0, y: 0, z: 0}
+--- !u!114 &2035876777
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2035876774}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6458a43ab0b784adf989791ca21e68ea, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Puckbots::Goal
+  owner: 0
 --- !u!1 &2098476296
 GameObject:
   m_ObjectHideFlags: 0
@@ -8844,6 +8920,12 @@ PrefabInstance:
       insertIndex: -1
       addedObject: {fileID: 819323274}
   m_SourcePrefab: {fileID: 100100000, guid: cb450975c9e3103469b1e038ef67d671, type: 3}
+--- !u!54 &5650515550003401817 stripped
+Rigidbody:
+  m_CorrespondingSourceObject: {fileID: 856774060294823076, guid: cb450975c9e3103469b1e038ef67d671,
+    type: 3}
+  m_PrefabInstance: {fileID: 5650515550003401816}
+  m_PrefabAsset: {fileID: 0}
 --- !u!4 &6395374727925523732 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 1633195442991067468, guid: cb450975c9e3103469b1e038ef67d671,
