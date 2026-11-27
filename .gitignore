@@ -69,3 +69,6 @@ crashlytics-build.properties
 /[Aa]ssets/Epic Game Hits SFX*
 /[Aa]ssets/FREE SOUND PACK_TM(355)*
 /[Aa]ssets/TOOLKIT_vol.2*
+
+# macOS
+.DS_Store
