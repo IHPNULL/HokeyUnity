@@ -322,7 +322,7 @@ public class MatchTest
         Assert.AreEqual("Easy", T("GameConfig").GetField("difficulty").GetValue(null).ToString());
         for (int period = 0; period < 2; period++)
         {
-            yield return WaitState("Playing", 10);
+            yield return WaitState("Playing", 15);   // a deciding goal: 3.5 s pause + 3.5 s break + 3 s countdown
             Blue(); yield return null;
         }
         yield return WaitState("Result", 6);

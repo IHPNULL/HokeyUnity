@@ -55,7 +55,6 @@ public class MatchManager : MonoBehaviour
     // A goal that wins the period (or the match) still gets its goal pause, a longer one; the period
     // ends when the pause does, so the buzzer and the period banner don't land on top of the horn.
     Team? pendingWinner; float goalPause = GoalPauseTime;
-    public float GoalPauseLength => goalPause;
 
     void Awake()
     {
