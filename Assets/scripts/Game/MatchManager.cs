@@ -51,7 +51,11 @@ public class MatchManager : MonoBehaviour
     AudioSource music; float musicVolume = 0.7f;
     int lastBeep;
 
-    const float CountdownTime = 3f, GoalPauseTime = 2.2f, PeriodBreakTime = 3.5f;
+    const float CountdownTime = 3f, GoalPauseTime = 2.2f, DecidingGoalPauseTime = 3.5f, PeriodBreakTime = 3.5f;
+    // A goal that wins the period (or the match) still gets its goal pause, a longer one; the period
+    // ends when the pause does, so the buzzer and the period banner don't land on top of the horn.
+    Team? pendingWinner; float goalPause = GoalPauseTime;
+    public float GoalPauseLength => goalPause;
 
     void Awake()
     {
@@ -169,6 +173,7 @@ public class MatchManager : MonoBehaviour
         jogando.SetActive(true);              // the arena (and crowd) is the menu backdrop
         ResetRobots(); ResetPuck();
         marcadorazul.pontosazul = 0; marcadorverm.pontosverm = 0; SyncSeen();
+        pendingWinner = null;
         moverp1.Frozen = true;
         foreach (var tm in teams) foreach (var r in tm) if (r.TryGetComponent(out AIRobotInput a)) a.enabled = false;
         SetCameras(menu: true);
@@ -209,7 +214,7 @@ public class MatchManager : MonoBehaviour
     void NextPeriod()
     {
         period++;
-        suddenDeath = false;
+        suddenDeath = false; pendingWinner = null;
         clock = GameConfig.minutesPerPeriod * 60f;
         marcadorazul.pontosazul = 0; marcadorverm.pontosverm = 0; SyncSeen();
         Kickoff();
@@ -365,7 +370,11 @@ public class MatchManager : MonoBehaviour
 
             case State.GoalPause:
                 SyncSeen();
-                if (stateTime >= GoalPauseTime) Kickoff();
+                if (stateTime >= goalPause)
+                {
+                    if (pendingWinner is Team w) { pendingWinner = null; EndPeriod(w); }
+                    else Kickoff();
+                }
                 break;
 
             case State.PeriodBreak:
@@ -388,7 +397,9 @@ public class MatchManager : MonoBehaviour
         GameSfx.Horn();
         Banner?.Invoke(scorer == Team.Red ? "GOL DO VERMELHO!" : "GOL DO AZUL!", scorer == Team.Red ? RedColor : BlueColor);
 
-        if (suddenDeath || r >= GameConfig.goalsPerPeriod || b >= GameConfig.goalsPerPeriod) { EndPeriod(scorer); return; }
+        bool deciding = suddenDeath || r >= GameConfig.goalsPerPeriod || b >= GameConfig.goalsPerPeriod;
+        pendingWinner = deciding ? scorer : (Team?)null;
+        goalPause = deciding ? DecidingGoalPauseTime : GoalPauseTime;
         moverp1.Frozen = true;
         SetState(State.GoalPause);
     }

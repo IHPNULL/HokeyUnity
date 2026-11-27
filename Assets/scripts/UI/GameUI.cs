@@ -406,7 +406,7 @@ public class GameUI : MonoBehaviour
         result.SetActive(s == MatchManager.State.Result);
         if (s == MatchManager.State.Paused) Select(pause);
         if (s == MatchManager.State.Result) { FillResult(); Select(result); }
-        if (s == MatchManager.State.Countdown || s == MatchManager.State.Result || menu) { bannerUntil = 0; bannerText.text = ""; }
+        if (s == MatchManager.State.Countdown && bannerUntil - Time.unscaledTime < 1f || s == MatchManager.State.Result || menu) { bannerUntil = 0; bannerText.text = ""; }   // a banner under 1 s old (MORTE SÚBITA!) stays
 
         // Scoreboard at the top; banners and the countdown sit on the 2P split line.
         board.anchorMin = board.anchorMax = new Vector2(0.5f, 1f);

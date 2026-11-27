@@ -99,8 +99,9 @@ public class MatchTest
         yield return WaitState("GoalPause", 1);
         yield return WaitState("Playing", 8);
         Blue(); yield return null;
+        Assert.AreEqual("GoalPause", State, "a period-winning goal gets its goal pause first");
+        yield return WaitState("PeriodBreak", 5);
         Assert.AreEqual(1, I("periodsBlue"), "blue won period 1");
-        yield return WaitState("PeriodBreak", 1);
         yield return WaitState("Playing", 10);
         Assert.AreEqual(2, I("period"));
         Assert.AreEqual(0, I("GoalsBlue"), "period score resets");
@@ -115,6 +116,7 @@ public class MatchTest
         Assert.IsTrue((bool)P("suddenDeath"), "tie at time -> sudden death");
         yield return WaitState("Playing", 8);
         Red(); yield return null;
+        yield return WaitState("PeriodBreak", 5);
         Assert.AreEqual(1, I("periodsRed"), "sudden-death goal wins the period");
         yield return WaitState("Playing", 10);
         Assert.AreEqual(3, I("period"));
@@ -323,7 +325,7 @@ public class MatchTest
             yield return WaitState("Playing", 10);
             Blue(); yield return null;
         }
-        yield return WaitState("Result", 2);
+        yield return WaitState("Result", 6);
         Assert.IsTrue((bool)P("TournamentNextAvailable"), "next match offered after a win");
         Assert.IsTrue(Find("PRÓXIMA PARTIDA Button").activeInHierarchy);
         Call("NextTournamentMatch");
@@ -334,5 +336,62 @@ public class MatchTest
         Call("QuitToMenu");
         Cfg("kind", "QuickMatch"); Cfg("stage", 0);
         T("ArenaTheme").GetMethod("Apply").Invoke(null, new object[] { 0 });
+    }
+    string BannerText()
+    {
+        var ui = Object.FindAnyObjectByType(T("GameUI"));
+        var txt = (UnityEngine.UI.Text)ui.GetType().GetField("bannerText", All).GetValue(ui);
+        return txt.text;
+    }
+
+    // G1: the goal that wins a period (or the match) still gets a long goal pause with its banner,
+    // and only then the period break or the result screen.
+    [UnityTest]
+    public IEnumerator DecidingGoalGetsItsGoalPause([Values(false, true)] bool matchPoint)
+    {
+        yield return Load();
+        Cfg("players", "Two"); Cfg("kind", "QuickMatch"); Cfg("goalsPerPeriod", 2); Cfg("minutesPerPeriod", 5);
+        Call("StartMatch");
+        yield return WaitState("Playing", 5);
+        if (matchPoint) mm.GetType().GetProperty("periodsBlue").SetValue(mm, 1);
+        T("marcadorazul").GetField("pontosazul").SetValue(null, 1);   // one goal short of the period
+        Call("SyncSeen");
+        yield return null;
+        Assert.AreEqual("Playing", State);
+
+        Blue(); yield return null;
+        Assert.AreEqual("GoalPause", State, "deciding goal enters GoalPause first");
+        float pause = 0, banner = 0;
+        while (State == "GoalPause" && pause < 10f)
+        {
+            pause = (float)P("stateTime");
+            if (BannerText() == "GOL DO AZUL!") banner += Time.deltaTime;
+            Assert.AreEqual(matchPoint ? 1 : 0, I("periodsBlue"), "period not ended during the pause");
+            yield return null;
+        }
+        Debug.Log($"PROBE deciding goal (match point {matchPoint}): pause {pause:F2}s, banner {banner:F2}s, then {State}");
+        Assert.GreaterOrEqual(pause, 3f, "deciding goal pause");
+        Assert.GreaterOrEqual(banner, 1.5f, "goal banner shown");
+        Assert.AreEqual(matchPoint ? "Result" : "PeriodBreak", State);
+        Assert.AreEqual(matchPoint ? 2 : 1, I("periodsBlue"));
+        Call("QuitToMenu");
+    }
+
+    // G1: the MORTE SÚBITA! banner survives the switch to the countdown.
+    [UnityTest]
+    public IEnumerator SuddenDeathBannerShowsDuringCountdown()
+    {
+        yield return Load();
+        Cfg("players", "Two"); Cfg("kind", "QuickMatch"); Cfg("goalsPerPeriod", 3); Cfg("minutesPerPeriod", 5);
+        Call("StartMatch");
+        yield return WaitState("Playing", 5);
+        Call("SetClock", 0.001f);
+        yield return WaitState("Countdown", 1);
+        Assert.IsTrue((bool)P("suddenDeath"));
+        float shown = 0;
+        while (BannerText() == "MORTE SÚBITA!" && shown < 3f) { shown += Time.unscaledDeltaTime; yield return null; }
+        Debug.Log($"PROBE sudden death banner: {shown:F2}s");
+        Assert.GreaterOrEqual(shown, 1.5f, "MORTE SÚBITA! banner visible after the countdown starts");
+        Call("QuitToMenu");
     }
 }
