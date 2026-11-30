@@ -14,7 +14,6 @@ public class ArenaSizeTest
     const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
     static Vector3 W(float x, float z, float y = 0f) => (Vector3)T("Rink").GetMethod("W").Invoke(null, new object[] { x, z, y });
     static Vector2 Scale => (Vector2)T("Rink").GetField("Scale").GetValue(null);
-    static int Score(string type, string field) => (int)T(type).GetField(field).GetValue(null);
 
     object mm;
     void Call(string m, params object[] a) => mm.GetType().GetMethod(m, All).Invoke(mm, a);
@@ -91,14 +90,15 @@ public class ArenaSizeTest
         yield return new WaitForSeconds(1.2f);
         Assert.AreEqual(outBefore, (int)T("puck").GetField("OutOfPlayCount").GetValue(null), "puck beside the goal stayed in play");
 
-        foreach (var (dir, type, field) in new[] { (1f, "marcadorazul", "pontosazul"), (-1f, "marcadorverm", "pontosverm") })
+        foreach (var (dir, blueScores) in new[] { (1f, true), (-1f, false) })
         {
             prb.position = W(634, 400, prb.position.y); prb.linearVelocity = Vector3.zero;
             yield return new WaitForFixedUpdate();
-            int before = Score(type, field);
+            int Score() => blueScores ? MatchManager.Instance.GoalsBlue : MatchManager.Instance.GoalsRed;
+            int before = Score();
             prb.linearVelocity = new Vector3(1600 * dir, 0, 0);
-            float t = 0; while (Score(type, field) == before && t < 4f) { t += Time.deltaTime; yield return null; }
-            Assert.AreEqual(before + 1, Score(type, field), (dir > 0 ? "gol" : "gol (1)") + " scored");
+            float t = 0; while (Score() == before && t < 4f) { t += Time.deltaTime; yield return null; }
+            Assert.AreEqual(before + 1, Score(), (dir > 0 ? "gol" : "gol (1)") + " scored");
         }
         yield return new WaitForSeconds(0.3f);
         var dirp = System.Environment.GetEnvironmentVariable("PROBE_DIR");

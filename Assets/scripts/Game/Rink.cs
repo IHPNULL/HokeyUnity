@@ -9,6 +9,8 @@ public static class Rink
     public static readonly Vector3 Center = new Vector3(634f, 0f, 400f);
     public static readonly Vector2 BigScale = new Vector2(1.6f, 1.45f);      // the rink, length x width (fits inside the stands)
     public static Vector2 Scale = Vector2.one;
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics() => Scale = Vector2.one;   // Play Mode without a domain reload
 
     public static Vector3 W(float x, float z, float y = 0f) =>
         new Vector3(Center.x + (x - Center.x) * Scale.x, y, Center.z + (z - Center.z) * Scale.y);

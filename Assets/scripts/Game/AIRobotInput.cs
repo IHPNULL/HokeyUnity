@@ -264,7 +264,7 @@ public class AIRobotInput : MonoBehaviour, IRobotInput
         float drive = Mathf.Abs(angle) < 50f ? 1f : Mathf.Abs(angle) < 100f ? 0.45f : 0.15f;
         if (to.magnitude < 60f && !lined) drive *= 0.4f;
         // Turning circle at full speed is ~vel/turnRate; slow down when the target is inside it.
-        float turnRadius = mostradado.speed * speedFraction * 0.02f / (Mathf.Max(1, mostradado.rotaao) * Mathf.Deg2Rad);   // rotaao = deg per 50 Hz step
+        float turnRadius = GameConfig.speed * speedFraction * 0.02f / (Mathf.Max(1, GameConfig.rotation) * Mathf.Deg2Rad);   // rotation = deg per 50 Hz step
         if (Mathf.Abs(angle) > 30f && to.magnitude < turnRadius * 1.6f) drive *= 0.35f;
         if (reflex) drive = Mathf.Max(drive, 0.8f);   // overtake, don't hang back
         if (keeper) drive = Mathf.Max(drive, 0.9f);
@@ -283,7 +283,7 @@ public class AIRobotInput : MonoBehaviour, IRobotInput
             {
                 if (mover == null) mover = GetComponent<moverp1>();
                 float grip = Mathf.Lerp(0.35f, 1f, moverp1.Grip) * (mover ? mover.gripMul : 1f);
-                float brake = 2.2f * mostradado.speed * (mover ? mover.speedMul : 1f) * grip;   // moverp1 coast decel
+                float brake = 2.2f * GameConfig.speed * (mover ? mover.speedMul : 1f) * grip;   // moverp1 coast decel
                 float lineRoom = Vector3.Dot(og - me, outward) - 120f;                // stop a bit in front of the line
                 if (vOut * vOut / (2f * Mathf.Max(brake, 1f)) > lineRoom && Vector3.Dot(fwd, outward) > 0f) drive = 0f;
             }

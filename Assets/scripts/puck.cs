@@ -42,9 +42,10 @@ public class puck : MonoBehaviour
         if (InNet) return;      // already counted; waiting for the kickoff
         enter = true;
         GoalsCounted++;
-        if (goal.Scorer == MatchManager.Team.Blue) marcadorazul.pontosazul++; else marcadorverm.pontosverm++;
         var mm = MatchManager.Instance;
-        if (mm && mm.state == MatchManager.State.Playing)
+        bool inPlay = mm && mm.state == MatchManager.State.Playing;   // read first: the goal ends Playing
+        if (mm) mm.ScoreGoal(goal.Scorer);
+        if (inPlay)
         {
             InNet = true;
             if (rb != null) { rb.linearVelocity *= 0.3f; rb.angularVelocity *= 0.3f; }
@@ -57,6 +58,8 @@ public class puck : MonoBehaviour
     // spot and tell MatchManager (it shows "DISCO FORA" and runs a face-off during play).
     public static int OutOfPlayCount;   // for tests
     public static event System.Action OutOfPlay;
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics() { GoalsCounted = 0; OutOfPlayCount = 0; OutOfPlay = null; }   // Play Mode without a domain reload
     void FixedUpdate()
     {
         if (rb == null) return;

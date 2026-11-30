@@ -188,7 +188,7 @@ public class CameraHandlingTest
         Assert.IsTrue(m.RampsTurn, "the player's input ramps");
         Assert.IsFalse(mm.TeamRobots(Team.Red)[0].GetComponent<moverp1>().RampsTurn, "AI robots don't");
         yield return Wait(0.3f);
-        float full = mostradado.rotaao * m.turnMul * Time.fixedDeltaTime / 0.02f;   // deg per step at the top rate
+        float full = GameConfig.rotation * m.turnMul * Time.fixedDeltaTime / 0.02f;   // deg per step at the top rate
 
         float h0 = Heading(rb.rotation);
         pad.turn = 1f; pad.turnSteps = 1; pad.reads = 0;
@@ -248,7 +248,7 @@ public class CameraHandlingTest
                     .Select(Rig).Where(r => r.isActiveAndEnabled).ToArray();
         Assert.AreEqual(players == GameConfig.Players.One ? 1 : 2, views.Length, "views");
         bool blueScores = players == GameConfig.Players.One;   // 1P: blue scores; 2P: red scores
-        if (blueScores) marcadorazul.pontosazul++; else marcadorverm.pontosverm++;
+        mm.ScoreGoal(blueScores ? Team.Blue : Team.Red);
         yield return null;
         Assert.AreEqual("GoalPause", State);
         yield return null;

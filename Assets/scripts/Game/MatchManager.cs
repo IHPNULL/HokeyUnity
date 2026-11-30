@@ -3,8 +3,8 @@ using UnityEngine;
 
 // Runs a match: best of 3 periods. A period ends when its clock runs out or a team reaches
 // GameConfig.goalsPerPeriod; the team with more goals wins it, a tie goes to sudden death.
-// The first team to win 2 periods wins the match. Goals are read from the puck's score
-// counters (marcadorazul / marcadorverm), which hold the current period's goals.
+// The first team to win 2 periods wins the match. The puck reports goals with ScoreGoal;
+// GoalsRed / GoalsBlue hold the current period's goals.
 public class MatchManager : MonoBehaviour
 {
     public enum State { Menu, Countdown, Playing, GoalPause, PeriodBreak, Paused, Result }
@@ -20,12 +20,13 @@ public class MatchManager : MonoBehaviour
     public bool suddenDeath { get; private set; }
     public float stateTime { get; private set; }      // seconds since state changed
     public Team? matchWinner { get; private set; }
-    public int GoalsRed => marcadorverm.pontosverm;
-    public int GoalsBlue => marcadorazul.pontosazul;
+    public int GoalsRed { get; private set; }
+    public int GoalsBlue { get; private set; }
 
     // UI hooks.
     public event Action<string, Color> Banner;
     public event Action StateChanged;
+    public event Action<Team> GoalScored;   // after the score went up (any state; only Playing starts a goal pause)
 
     public static readonly Color RedColor = new Color(0.95f, 0.30f, 0.30f), BlueColor = new Color(0.30f, 0.58f, 1f);
 
@@ -46,7 +47,6 @@ public class MatchManager : MonoBehaviour
     public int HumanIndex(Team t) => human[(int)t];
     public GameObject Puck => puckGo;
     public void RaiseBanner(string text, Color c) => Banner?.Invoke(text, c);
-    int seenRed, seenBlue;
     State beforePause;
     float menuAngle;
     AudioSource music; float musicVolume = 0.7f;
@@ -174,7 +174,7 @@ public class MatchManager : MonoBehaviour
         Time.timeScale = 1f;
         jogando.SetActive(true);              // the arena (and crowd) is the menu backdrop
         ResetRobots(); ResetPuck();
-        marcadorazul.pontosazul = 0; marcadorverm.pontosverm = 0; SyncSeen();
+        ResetScore();
         pendingWinner = null;
         moverp1.Frozen = true;
         foreach (var tm in teams) foreach (var r in tm) if (r.TryGetComponent(out AIRobotInput a)) a.enabled = false;
@@ -221,7 +221,7 @@ public class MatchManager : MonoBehaviour
         period++;
         suddenDeath = false; pendingWinner = null;
         clock = GameConfig.minutesPerPeriod * 60f;
-        marcadorazul.pontosazul = 0; marcadorverm.pontosverm = 0; SyncSeen();
+        ResetScore();
         Kickoff();
     }
 
@@ -423,7 +423,6 @@ public class MatchManager : MonoBehaviour
         switch (state)
         {
             case State.Menu:
-                SyncSeen();
                 if (menuCam)
                 {
                     // Slow pendulum over the far side and both ends (the scoreboard pole stands on the near side).
@@ -437,7 +436,6 @@ public class MatchManager : MonoBehaviour
                 break;
 
             case State.Countdown:
-                SyncSeen();
                 int n = Mathf.CeilToInt(CountdownLength - stateTime);
                 if (n != lastBeep && n > 0) { lastBeep = n; GameSfx.Beep(); }
                 if (stateTime >= CountdownLength) { moverp1.Frozen = false; lastBeep = 0; GameSfx.Go(); SetState(State.Playing); Banner?.Invoke("VALENDO!", Color.white); }
@@ -449,11 +447,9 @@ public class MatchManager : MonoBehaviour
                     clock -= Time.deltaTime;
                     if (clock <= 0f) { clock = 0f; EndPeriodOnTime(); break; }
                 }
-                CheckGoals();
                 break;
 
             case State.GoalPause:
-                SyncSeen();
                 if (stateTime >= goalPause)
                 {
                     if (pendingWinner is Team w) { pendingWinner = null; periodBreak = AfterGoalBreakTime; EndPeriod(w); }
@@ -462,22 +458,30 @@ public class MatchManager : MonoBehaviour
                 break;
 
             case State.PeriodBreak:
-                SyncSeen();
                 if (stateTime >= periodBreak) NextPeriod();
                 break;
 
             case State.Result:
-                SyncSeen();
                 break;
         }
     }
 
-    void CheckGoals()
+    // The puck calls this when it enters a net. Outside play (menu backdrop, pauses) it only counts.
+    public void ScoreGoal(Team scorer)
     {
-        int r = marcadorverm.pontosverm, b = marcadorazul.pontosazul;
-        if (r == seenRed && b == seenBlue) return;
-        Team scorer = r > seenRed ? Team.Red : Team.Blue;
-        SyncSeen();
+        if (scorer == Team.Red) GoalsRed++; else GoalsBlue++;
+        if (state == State.Playing) OnGoal(scorer);
+        GoalScored?.Invoke(scorer);
+    }
+
+    // Online joiner (the host's snapshot) and tests: set the score without a goal moment.
+    public void SetScore(int red, int blue) { GoalsRed = red; GoalsBlue = blue; }
+
+    void ResetScore() => SetScore(0, 0);
+
+    void OnGoal(Team scorer)
+    {
+        int r = GoalsRed, b = GoalsBlue;
         GameSfx.Horn();
         PlayGoalFx(scorer);
         NetSession.SendEvent(NetSession.Ev.Goal, a: (byte)scorer);
@@ -505,7 +509,7 @@ public class MatchManager : MonoBehaviour
 
     void EndPeriodOnTime()
     {
-        int r = marcadorverm.pontosverm, b = marcadorazul.pontosazul;
+        int r = GoalsRed, b = GoalsBlue;
         if (r == b)
         {
             GameSfx.Buzzer();
@@ -551,8 +555,6 @@ public class MatchManager : MonoBehaviour
         if (!keepTime) stateTime = 0f;
         StateChanged?.Invoke();
     }
-
-    void SyncSeen() { seenRed = marcadorverm.pontosverm; seenBlue = marcadorazul.pontosazul; }
 
     // Kickoff spots in 1x1 coordinates (mapped onto the rink with Rink.W): [0] center forward, wings behind.
     static readonly Vector2[] RedSpots3 = { new Vector2(1343f, 400f), new Vector2(1470f, 160f), new Vector2(1470f, 640f) };
@@ -641,7 +643,7 @@ public class MatchManager : MonoBehaviour
         bool camChange = hr != human[0] || hb != human[1];
         human[0] = hr; human[1] = hb;
         clock = clk; period = per; periodsRed = pr; periodsBlue = pb; suddenDeath = sudden; matchWinner = winner;
-        marcadorverm.pontosverm = gr; marcadorazul.pontosazul = gb; SyncSeen();
+        SetScore(gr, gb);
         if (s != state) { SetState(s); camChange = true; }
         stateTime = sTime;
         for (int i = 0; i < 6; i++)

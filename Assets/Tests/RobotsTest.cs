@@ -107,7 +107,7 @@ public class RobotsTest
         rb.position = new Vector3(rb.position.x, rb.position.y, 150f);   // clear lane (the puck sits at center)
         float peak = 0;
         for (int i = 0; i < 30; i++) { yield return new WaitForFixedUpdate(); var v = rb.linearVelocity; v.y = 0; peak = Mathf.Max(peak, v.magnitude); }
-        float top = mostradado.speed * 1.25f;
+        float top = GameConfig.speed * 1.25f;
         Debug.Log($"PROBE boost: peak {peak:F0} (normal top {top:F0})");
         Assert.Greater(peak, top * 1.2f, "faster than its normal top speed");
         yield return new WaitForSeconds(0.4f);
@@ -210,7 +210,7 @@ public class RobotsTest
         blue.GetComponent<moverp1>().enabled = false;
         var brb = blue.GetComponent<Rigidbody>(); brb.position = W(600, 850, brb.position.y);
         Time.timeScale = 3f;
-        float t = 0; int score() => marcadorverm.pontosverm;
+        float t = 0; int score() => MatchManager.Instance.GoalsRed;
         while (score() == 0 && t < 90f) { t += Time.deltaTime; yield return null; }
         Time.timeScale = 1f;
         Debug.Log($"PROBE AI kicker: scored after {t:F1}s, kicks {Tools(red).Uses}");

@@ -109,7 +109,7 @@ public class RobotTools : MonoBehaviour
         // boards the cradle would just squeeze the puck out sideways).
         var l = transform.InverseTransformPoint(p.position);
         bool inside = InPocket(p.position) && l.y > PocketBack - 0.55f;
-        float spin = Mathf.Abs(mover.Vertical) * mostradado.rotaao * mover.turnMul;   // deg per 50 Hz step
+        float spin = Mathf.Abs(mover.Vertical) * GameConfig.rotation * mover.turnMul;   // deg per 50 Hz step
         bool slip = (pv - rv).magnitude > 1100f || spin > 7.5f || rv.magnitude < 120f;
         if (!inside || slip) { Holding = false; return; }
         if (!Holding && Time.time - heldAt > 0.4f) { Grabs++; GameSfxHook.Grab?.Invoke(p.position); }   // a fresh catch, not a flicker

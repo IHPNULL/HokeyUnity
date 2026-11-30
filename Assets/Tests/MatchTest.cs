@@ -15,10 +15,10 @@ public class MatchTest
     MatchManager mm;
     string State => mm.state.ToString();
 
-    static int RedGoals => marcadorverm.pontosverm;
-    static int BlueGoals => marcadorazul.pontosazul;
-    static void Blue() => marcadorazul.pontosazul++;
-    static void Red() => marcadorverm.pontosverm++;
+    static int RedGoals => MatchManager.Instance.GoalsRed;
+    static int BlueGoals => MatchManager.Instance.GoalsBlue;
+    static void Blue() => MatchManager.Instance.ScoreGoal(Team.Blue);
+    static void Red() => MatchManager.Instance.ScoreGoal(Team.Red);
 
     IEnumerator Load()
     {

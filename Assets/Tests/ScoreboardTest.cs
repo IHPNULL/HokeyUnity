@@ -27,14 +27,13 @@ public class ScoreboardTest
         Assert.IsNotNull(placar.transform.Find("Jumbotron/Display"), "display mesh not built");
         Assert.IsFalse(placar.transform.Find("Box001").GetComponent<Renderer>().enabled, "old grey box should be hidden");
 
-        var blue = System.Type.GetType("marcadorazul, Puckbots").GetField("pontosazul");
-        var red = System.Type.GetType("marcadorverm, Puckbots").GetField("pontosverm");
-        blue.SetValue(null, 2); red.SetValue(null, 7);
+        var mm = MatchManager.Instance;
+        mm.SetScore(red: 7, blue: 2);
         yield return null; yield return null;
         var shown = (string)board.GetType().GetProperty("Shown").GetValue(board);
         StringAssert.StartsWith("2|7|", shown);
         int tris = (int)board.GetType().GetProperty("DisplayTriangles").GetValue(board);
         Assert.Less(tris, 2000, "display mesh too heavy");
-        blue.SetValue(null, 0); red.SetValue(null, 0);
+        mm.SetScore(0, 0);
     }
 }

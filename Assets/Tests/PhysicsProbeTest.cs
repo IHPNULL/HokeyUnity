@@ -95,10 +95,10 @@ public class PhysicsProbeTest
         red.SetActive(false); blue.SetActive(false);
         // Post of the +x goal stands at the goal mouth, z≈130 (goals keep their real size). Shoot straight at it.
         float mouth = Find("gol Visual").transform.position.x;
-        var score = T("marcadorazul").GetField("pontosazul"); int before = (int)score.GetValue(null);
+        int before = MatchManager.Instance.GoalsBlue;
         yield return Shoot(new Vector3(mouth - 256, 0, 130), new Vector3(1000, 0, 0), 0.45f);
         Debug.Log($"PROBE post: puck x={prb.position.x:F0} vx={prb.linearVelocity.x:F0}");
-        Assert.AreEqual(before, (int)score.GetValue(null), "hitting the post must not count as a goal");
+        Assert.AreEqual(before, MatchManager.Instance.GoalsBlue, "hitting the post must not count as a goal");
         Assert.Less(prb.linearVelocity.x, -100f, "puck should bounce back off the post");
         Assert.Less(prb.position.x, mouth, "puck passed through the goal post");
     }

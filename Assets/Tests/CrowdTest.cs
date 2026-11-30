@@ -25,8 +25,7 @@ public class CrowdTest
         Assert.AreEqual(-1, (int)type.GetProperty("CheeringTeam").GetValue(crowd));
 
         // Blue scores -> blue fans cheer.
-        var blueScore = System.Type.GetType("marcadorazul, Puckbots").GetField("pontosazul");
-        blueScore.SetValue(null, (int)blueScore.GetValue(null) + 1);
+        MatchManager.Instance.ScoreGoal(MatchManager.Team.Blue);
         yield return null;
         Assert.AreEqual(1, (int)type.GetProperty("CheeringTeam").GetValue(crowd), "blue fans should cheer");
         var sources = ((Component)crowd).GetComponents<AudioSource>();
@@ -41,6 +40,6 @@ public class CrowdTest
             System.IO.File.WriteAllBytes(System.IO.Path.Combine(dir, "crowd_gameview.png"), shot.EncodeToPNG());
             Debug.Log("CROWD shot " + shot.width + "x" + shot.height);
         }
-        blueScore.SetValue(null, 0);
+        MatchManager.Instance.SetScore(0, 0);
     }
 }

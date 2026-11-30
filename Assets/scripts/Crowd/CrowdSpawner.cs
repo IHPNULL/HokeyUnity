@@ -20,7 +20,7 @@ public class CrowdSpawner : MonoBehaviour
     struct Fan { public Vector3 pos; public Quaternion rot; public float scale, phase; public int team; } // 0 red 1 blue 2 grey
     readonly List<Fan> fans = new List<Fan>();
     readonly Matrix4x4[] buf = new Matrix4x4[1023];
-    int lastRed, lastBlue;
+    MatchManager mm;
     float cheerUntil = -1f; int cheeringTeam = -1;
     AudioSource murmur, roar;
 
@@ -30,9 +30,14 @@ public class CrowdSpawner : MonoBehaviour
     void Start()
     {
         Spawn();
-        lastRed = marcadorverm.pontosverm; lastBlue = marcadorazul.pontosazul;
+        mm = MatchManager.Instance;
+        if (mm) mm.GoalScored += Cheer;
         SetupAudio();
     }
+
+    void OnDestroy() { if (mm) mm.GoalScored -= Cheer; }
+
+    void Cheer(MatchManager.Team scorer) => Cheer((int)scorer);   // 0 red, 1 blue
 
     void Spawn()
     {
@@ -72,11 +77,6 @@ public class CrowdSpawner : MonoBehaviour
 
     void Update()
     {
-        // Goal detection from the existing score counters.
-        if (marcadorverm.pontosverm > lastRed) Cheer(0);
-        if (marcadorazul.pontosazul > lastBlue) Cheer(1);
-        lastRed = marcadorverm.pontosverm; lastBlue = marcadorazul.pontosazul;
-
         int cheering = CheeringTeam;
         float t = Time.time;
         for (int team = 0; team < 3; team++)

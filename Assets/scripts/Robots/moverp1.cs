@@ -9,7 +9,7 @@ public class moverp1 : MonoBehaviour
 
     public string horizontal;
     public string vertical;
-    public int gravit;
+    // Gravity (5000 cm/s², the scene is in cm) is set in Project Settings > Physics.
     private float rot;
     private float vel;
 
@@ -22,6 +22,9 @@ public class moverp1 : MonoBehaviour
     public static bool Frozen;
     // 1 = normal grip; lower = the robot skids (the ice arena).
     public static float Grip = 1f;
+    // Statics survive Play Mode without a domain reload: start every play session clean.
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics() { Frozen = false; Grip = 1f; }
 
     // Per-robot stats (RobotLoadout sets them from the chosen RobotSpec; 1 = standard chassis).
     [System.NonSerialized] public float speedMul = 1f, accelMul = 1f, turnMul = 1f, gripMul = 1f, sideGripMul = 1f, stunGrip = 0.2f;
@@ -71,7 +74,6 @@ public class moverp1 : MonoBehaviour
     {
         b = GetComponent<Rigidbody>();
         b.linearDamping = 1f;   // same for every robot (the scene had 1 on red, 0 on blue)
-        if (Physics.gravity.y != -gravit) Physics.gravity = new Vector3(0, -gravit, 0);   // global: set once, not every step
         // Grip is simulated above, so the hull itself is frictionless (floor friction would stop
         // a shoved robot dead) and a little bouncy against the other robots.
         if (hull == null) hull = new PhysicsMaterial("Robot hull") { dynamicFriction = 0f, staticFriction = 0f, bounciness = 0.3f, frictionCombine = PhysicsMaterialCombine.Minimum, bounceCombine = PhysicsMaterialCombine.Average };
@@ -81,8 +83,8 @@ public class moverp1 : MonoBehaviour
     void FixedUpdate()
     {
         bool boost = Boosting;
-        rot = mostradado.rotaao * turnMul;
-        vel = mostradado.speed * speedMul * (boost ? 1.5f : 1f);
+        rot = GameConfig.rotation * turnMul;
+        vel = GameConfig.speed * speedMul * (boost ? 1.5f : 1f);
         float drive, turn;
         if (Frozen) { drive = 0; turn = 0; Action = false; }
         else if (input != null) { drive = input.Drive; turn = input.Turn; Action = input.Action; }

@@ -25,9 +25,9 @@ public static class GameConfig
     public static string FormatName => RobotsPerTeam + " x " + RobotsPerTeam;
     public static bool WithinBudget(bool blue) => RobotsPerTeam < 2 || RobotCatalog.TeamWeight(Robots(blue), RobotsPerTeam) <= RobotCatalog.BudgetFor(RobotsPerTeam);
 
-    // Robot handling (old menu: mostradado.speed / rotaao).
-    public static float speed { get => mostradado.speed; set => mostradado.speed = value; }
-    public static int rotation { get => mostradado.rotaao; set => mostradado.rotaao = value; }
+    // Robot handling: top speed (cm/s) and turn rate (degrees per 50 Hz physics step), before each robot's multipliers.
+    public static float speed = 1400f;
+    public static int rotation = 6;
 
     // Tournament ladder: arena + difficulty per stage.
     public static readonly (int arena, Difficulty diff)[] Ladder =

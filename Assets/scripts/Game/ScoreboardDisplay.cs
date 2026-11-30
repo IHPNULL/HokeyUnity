@@ -19,7 +19,8 @@ public class ScoreboardDisplay : MonoBehaviour
     Vector2 screen;
     float faceZ;
     string shown;
-    int lastBlue, lastRed, flashTeam = -1;   // 0 red, 1 blue
+    int flashTeam = -1;   // 0 red, 1 blue
+    MatchManager mm;
     float flashUntil;
 
     public string Shown => shown;            // tests: last rendered state key
@@ -96,7 +97,6 @@ public class ScoreboardDisplay : MonoBehaviour
             Mat("LED Red", new Color(1f, 0.2f, 0.15f), 0f, 0.8f, RedGlow),
             Mat("LED White", new Color(1f, 0.95f, 0.85f), 0f, 0.8f, WhiteGlow),
         };
-        lastBlue = marcadorazul.pontosazul; lastRed = marcadorverm.pontosverm;
         Refresh(true);
         if (hung) BuildCables();
     }
@@ -141,9 +141,7 @@ public class ScoreboardDisplay : MonoBehaviour
     void Update()
     {
         if (display == null) return;
-        if (marcadorazul.pontosazul > lastBlue) Flash(1);
-        if (marcadorverm.pontosverm > lastRed) Flash(0);
-        lastBlue = marcadorazul.pontosazul; lastRed = marcadorverm.pontosverm;
+        if (!mm && MatchManager.Instance) { mm = MatchManager.Instance; mm.GoalScored += OnGoal; }   // built in Awake, before MatchManager may be up
 
         // Goal strobe on the scorer's half of the frame.
         float k = Time.time < flashUntil ? (Mathf.Repeat(Time.time * 6f, 1f) < 0.5f ? 4f : 0.6f) : 1f;
@@ -152,11 +150,14 @@ public class ScoreboardDisplay : MonoBehaviour
         Refresh(false);
     }
 
+    void OnGoal(MatchManager.Team scorer) => Flash((int)scorer);
+    void OnDestroy() { if (mm) mm.GoalScored -= OnGoal; }
+
     void Flash(int team) { flashTeam = team; flashUntil = Time.time + flashSeconds; }
 
     void Refresh(bool force)
     {
-        var mm = MatchManager.Instance;
+        var mm = MatchManager.Instance;   // also called from Awake, before the GoalScored hook
         float clock = mm ? mm.clock : GameConfig.minutesPerPeriod * 60f;
         if (mm && mm.state == MatchManager.State.Menu) clock = GameConfig.minutesPerPeriod * 60f;
         int secs = Mathf.CeilToInt(clock);
@@ -164,12 +165,13 @@ public class ScoreboardDisplay : MonoBehaviour
         bool blinkOff = sudden && Mathf.Repeat(Time.time, 1f) < 0.35f;
         int period = mm ? Mathf.Max(1, mm.period) : 1;
         int pb = mm ? mm.periodsBlue : 0, pr = mm ? mm.periodsRed : 0;
-        string key = marcadorazul.pontosazul + "|" + marcadorverm.pontosverm + "|" + secs + "|" + period + "|" + pb + "|" + pr + "|" + sudden + blinkOff;
+        int gb = mm ? mm.GoalsBlue : 0, gr = mm ? mm.GoalsRed : 0;
+        string key = gb + "|" + gr + "|" + secs + "|" + period + "|" + pb + "|" + pr + "|" + sudden + blinkOff;
         if (!force && key == shown) return;
         shown = key;
 
         var m = new FacetMesh();
-        foreach (int s in new[] { 1, -1 }) Face(m, s, marcadorazul.pontosazul, marcadorverm.pontosverm, secs, sudden, blinkOff, period, pb, pr);
+        foreach (int s in new[] { 1, -1 }) Face(m, s, gb, gr, secs, sudden, blinkOff, period, pb, pr);
         m.Sub(3);   // make sure all 4 submeshes exist
         m.ToMesh("Scoreboard Display", display);
         DisplayTriangles = m.Triangles;
