@@ -192,6 +192,9 @@ public class UITest
 
         mm.TogglePause(); yield return null;
         Click("SAIR DA PARTIDA"); yield return null;
+        Assert.IsTrue(Find("Confirm").activeInHierarchy, "leaving asks first (H4)");
+        Assert.AreEqual("Host", Role, "not yet");
+        Click("SIM"); yield return null;
         Assert.AreEqual("Offline", Role, "session closed");
         Assert.AreEqual("Menu", State);
         Assert.IsTrue(Find("Online").activeInHierarchy, "on the online screen");

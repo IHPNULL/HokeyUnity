@@ -22,9 +22,12 @@ public class NetSession : MonoBehaviour
 
     public const ushort Port = 7777;
     public static string Status = "";
+    public static bool StatusIsError { get; private set; }     // the status is a problem: the online screen shows it in Centelha
+    public static void SetStatus(string text, bool error = false) { Status = text; StatusIsError = error; }
     public static string LastDropReason = "";   // set when the other player left or the link dropped; the menu shows it on the online screen
     public static string JoinCode { get; private set; } = "";   // host via Relay: share this
     public static bool Busy { get; private set; }               // signing in / allocating
+    public static bool Connecting => Busy || IsClient && !PeerConnected;   // the online screen shows CANCELAR
     public static bool PeerConnected { get; internal set; }   // host: a player joined / client: connected to the host
     public static int SnapshotsReceived { get; private set; }
     public static event Action Changed;                       // UI refresh
@@ -49,6 +52,8 @@ public class NetSession : MonoBehaviour
     ulong peer;
     int fixedCount; byte switchSeq;
     bool clientInMatch;
+    int attempt;          // a Relay call that comes back after CANCELAR (or a newer attempt) is dropped
+    bool joinedByIp;      // a client that never connected: "nobody answered" (IP) or "check the code"
 
     const string MsgConfig = "hk.cfg", MsgPick = "hk.pick", MsgInput = "hk.in", MsgSnap = "hk.snap", MsgEvent = "hk.ev", MsgSwitch = "hk.sw";
 
@@ -86,7 +91,7 @@ public class NetSession : MonoBehaviour
         nm = go.AddComponent<NetworkManager>();
         nm.NetworkConfig = new NetworkConfig { NetworkTransport = transport, ConnectionApproval = true, EnableSceneManagement = false };
         go.SetActive(true);
-        nm.ConnectionApprovalCallback = (req, resp) => { resp.Approved = !PeerConnected; resp.CreatePlayerObject = false; resp.Reason = PeerConnected ? "Partida cheia" : ""; };
+        nm.ConnectionApprovalCallback = (req, resp) => { resp.Approved = !PeerConnected; resp.CreatePlayerObject = false; resp.Reason = PeerConnected ? FullText : ""; };
         nm.OnClientConnectedCallback += OnConnected;
         nm.OnClientDisconnectCallback += OnDisconnected;
         return nm;
@@ -97,9 +102,9 @@ public class NetSession : MonoBehaviour
         Shutdown();
         var m = Manager();
         transport.SetConnectionData("0.0.0.0", Port, "0.0.0.0");   // (also clears a previous Relay setup)
-        if (!m.StartHost()) { Status = "Não foi possível abrir a porta " + Port; Changed?.Invoke(); return false; }
+        if (!m.StartHost()) { SetStatus(PortBusyText, true); Changed?.Invoke(); return false; }
         role = Role.Host; Register();
-        Status = "Aguardando um jogador… seu IP: " + LocalIP() + "  (porta " + Port + ")";
+        SetStatus("Aguardando um jogador na rede (porta " + Port + "). Passe este IP para o outro jogador.");
         Changed?.Invoke();
         return true;
     }
@@ -118,19 +123,27 @@ public class NetSession : MonoBehaviour
     {
         if (Busy) return;
         Shutdown(); Busy = true; JoinCode = "";
-        Status = "Criando a partida…"; Changed?.Invoke();
+        int my = ++attempt;
+        SetStatus("Criando a partida…"); Changed?.Invoke();
         try
         {
             await SignIn();
+            if (my != attempt) return;
             var alloc = await Unity.Services.Relay.RelayService.Instance.CreateAllocationAsync(1);
+            if (my != attempt) return;
             var code = await Unity.Services.Relay.RelayService.Instance.GetJoinCodeAsync(alloc.AllocationId);
+            if (my != attempt) return;
             var m = Manager();
             transport.SetRelayServerData(Unity.Services.Relay.Models.AllocationUtils.ToRelayServerData(alloc, "dtls"));
             if (!m.StartHost()) throw new Exception("não foi possível iniciar");
             role = Role.Host; Register(); JoinCode = code;
-            Status = "Código da partida: " + code + "  (o outro jogador digita este código)";
+            SetStatus("Aguardando um jogador. Passe este código para o outro jogador.");
         }
-        catch (Exception e) { Status = "Falha ao criar a partida: " + Short(e); Debug.LogWarning("Relay host: " + e); }
+        catch (Exception e)
+        {
+            if (my != attempt) return;
+            SetStatus(ErrorText(e, hosting: true), true); Debug.LogWarning("Relay host: " + e);
+        }
         Busy = false; Changed?.Invoke();
     }
 
@@ -138,43 +151,102 @@ public class NetSession : MonoBehaviour
     {
         if (Busy) return;
         code = (code ?? "").Trim().ToUpperInvariant();
-        Shutdown(); Busy = true;
-        Status = "Entrando com o código " + code + "…"; Changed?.Invoke();
+        Shutdown(); Busy = true; joinedByIp = false;
+        int my = ++attempt;
+        SetStatus("Entrando com o código " + code + "…"); Changed?.Invoke();
         try
         {
             await SignIn();
+            if (my != attempt) return;
             var join = await Unity.Services.Relay.RelayService.Instance.JoinAllocationAsync(code);
+            if (my != attempt) return;
             var m = Manager();
             transport.SetRelayServerData(Unity.Services.Relay.Models.AllocationUtils.ToRelayServerData(join, "dtls"));
-            if (!m.StartClient()) throw new Exception("não foi possível conectar");
+            if (!m.StartClient()) throw new Exception("StartClient");
             role = Role.Client; Register();
-            Status = "Conectando…";
+            SetStatus("Conectando…");
         }
-        catch (Exception e) { Status = "Código inválido ou sem conexão: " + Short(e); Debug.LogWarning("Relay join: " + e); }
+        catch (Exception e)
+        {
+            if (my != attempt) return;
+            SetStatus(ErrorText(e, hosting: false), true); Debug.LogWarning("Relay join: " + e);
+        }
         Busy = false; Changed?.Invoke();
     }
 
-    static string Short(Exception e) { var m = e.InnerException?.Message ?? e.Message; return m.Length > 90 ? m.Substring(0, 90) + "…" : m; }
+    // ---- what the player reads when something fails (PT-BR, and what to do next) ---------------
 
-    // Join field: an IP address joins directly, anything else is a join code.
+    public const string EmptyCodeText = "Digite o código que o anfitrião mostrou (6 letras e números).";
+    public const string CodeNotFoundText = "Código não encontrado. Confira as 6 letras com o anfitrião e tente de novo.";
+    public const string NoInternetText = "Sem conexão com a internet. Confira o Wi-Fi e tente de novo.";
+    public const string HostFailedText = "Não deu para criar a partida agora. Tente de novo em alguns segundos.";
+    public const string JoinFailedText = "Não deu para conectar. Confira o código e tente de novo.";
+    public const string BadIpText = "IP inválido. Use o formato 192.168.0.10, ou entre com o código.";
+    public const string PortBusyText = "A porta 7777 está em uso. Feche outra cópia do jogo ou use HOSPEDAR (CÓDIGO).";
+    public const string IpTimeoutText = "Ninguém respondeu nesse IP. Confira se o anfitrião clicou em HOSPEDAR NA REDE.";
+    public const string FullText = "Essa partida já tem dois jogadores.";
+    public const string HostLeftText = "O anfitrião saiu da partida. Peça um código novo (ou o IP) e entre de novo.";
+    public const string CancelledText = "Cancelado.";
+
+    // A Relay / Services exception as a PT-BR message. The exception text itself only goes to the log.
+    public static string ErrorText(Exception e, bool hosting)
+    {
+        for (var x = e; x != null; x = x.InnerException)
+        {
+            if (x is Unity.Services.Relay.RelayServiceException rx)
+            {
+                var r = rx.Reason;
+                if (!hosting && (r == Unity.Services.Relay.RelayExceptionReason.JoinCodeNotFound || r == Unity.Services.Relay.RelayExceptionReason.AllocationNotFound
+                    || r == Unity.Services.Relay.RelayExceptionReason.EntityNotFound || r == Unity.Services.Relay.RelayExceptionReason.InvalidArgument
+                    || r == Unity.Services.Relay.RelayExceptionReason.InvalidRequest)) return CodeNotFoundText;
+                if (r == Unity.Services.Relay.RelayExceptionReason.NetworkError || r == Unity.Services.Relay.RelayExceptionReason.RequestTimeOut
+                    || r == Unity.Services.Relay.RelayExceptionReason.GatewayTimeout) return NoInternetText;
+            }
+            else if (x is Unity.Services.Core.RequestFailedException rf
+                && (rf.ErrorCode == Unity.Services.Core.CommonErrorCodes.TransportError || rf.ErrorCode == Unity.Services.Core.CommonErrorCodes.Timeout)) return NoInternetText;
+            else if (x is System.Net.Sockets.SocketException || x is System.Net.WebException) return NoInternetText;
+        }
+        return hosting ? HostFailedText : JoinFailedText;
+    }
+
+    // Join field: an IP address joins directly, anything else is a join code. A pasted "a / b" or
+    // "ip porta" keeps its first part; an empty field says what to type instead of calling Relay.
     public void JoinAuto(string text)
     {
-        text = (text ?? "").Trim();
+        text = JoinFieldText(text);
+        if (text == "") { Shutdown(); SetStatus(EmptyCodeText, true); Changed?.Invoke(); return; }
         if (System.Net.IPAddress.TryParse(text, out _)) Join(text); else JoinWithCode(text);
+    }
+
+    public static string JoinFieldText(string text)
+    {
+        text = (text ?? "").Trim();
+        int cut = text.IndexOfAny(new[] { ' ', '/', '\t' });
+        return cut >= 0 ? text.Substring(0, cut) : text;
     }
 
     public bool Join(string ip)
     {
         Shutdown();
         ip = (ip ?? "").Trim();
-        if (!System.Net.IPAddress.TryParse(ip, out _)) { Status = "IP inválido"; Changed?.Invoke(); return false; }
+        if (!System.Net.IPAddress.TryParse(ip, out _)) { SetStatus(BadIpText, true); Changed?.Invoke(); return false; }
         var m = Manager();
         transport.SetConnectionData(ip, Port);
-        if (!m.StartClient()) { Status = "Falha ao conectar"; Changed?.Invoke(); return false; }
-        role = Role.Client; Register();
-        Status = "Conectando a " + ip + "…";
+        if (!m.StartClient()) { SetStatus(IpTimeoutText, true); Changed?.Invoke(); return false; }
+        role = Role.Client; Register(); joinedByIp = true;
+        SetStatus("Conectando a " + ip + "…");
         Changed?.Invoke();
         return true;
+    }
+
+    // CANCELAR on the online screen: stop whatever is going on (a Relay call in flight, a client
+    // waiting for the host, a host waiting for a player).
+    public void Cancel()
+    {
+        attempt++; Busy = false;
+        Shutdown();
+        SetStatus(CancelledText);
+        Changed?.Invoke();
     }
 
     public void Shutdown()
@@ -201,10 +273,10 @@ public class NetSession : MonoBehaviour
     {
         if (IsHost && id != NetworkManager.ServerClientId)
         {
-            peer = id; PeerConnected = true; LastDropReason = ""; Status = "Jogador conectado";
+            peer = id; PeerConnected = true; LastDropReason = ""; SetStatus("Jogador conectado. Ajuste a partida e clique em ESCOLHER ROBÔS.");
             SendConfig();
         }
-        else if (IsClient && id == nm.LocalClientId) { PeerConnected = true; Status = "Conectado! Escolha seus robôs (VERMELHO)."; SendPicks(); }
+        else if (IsClient && id == nm.LocalClientId) { PeerConnected = true; SetStatus("Conectado. Você é o VERMELHO: escolha seus robôs."); SendPicks(); }
         Changed?.Invoke();
     }
 
@@ -214,18 +286,19 @@ public class NetSession : MonoBehaviour
         {
             // Still hosting: the same code (or IP) takes a new player.
             PeerConnected = false;
-            Status = LastDropReason = "O outro jogador saiu. " + (JoinCode != "" ? "Seu código continua valendo: " + JoinCode : "Seu IP continua valendo: " + LocalIP());
+            SetStatus(LastDropReason = "O outro jogador saiu. " + (JoinCode != "" ? "Seu código continua valendo: " + JoinCode : "Seu IP continua valendo: " + LocalIP()), true);
             var mm = MatchManager.Instance;
             if (mm && mm.state != MatchManager.State.Menu) mm.QuitToMenu();   // the menu shows the reason on the online screen
             Changed?.Invoke();
         }
         else if (IsClient)
         {
-            string reason = nm.DisconnectReason; bool wasConnected = PeerConnected;
+            // Only our own reason (the host's "full" answer) is shown: Netcode's own reasons are English.
+            string reason = nm ? nm.DisconnectReason : ""; bool wasConnected = PeerConnected, byIp = joinedByIp;
             Shutdown();
-            Status = LastDropReason = !string.IsNullOrEmpty(reason) ? reason
-                : wasConnected ? "O anfitrião saiu da partida. Entre de novo com um código novo."
-                : "Não deu para conectar. Confira o código ou o IP e tente de novo.";
+            SetStatus(LastDropReason = reason == FullText ? FullText
+                : wasConnected ? HostLeftText
+                : byIp ? IpTimeoutText : JoinFailedText, true);
             var mm = MatchManager.Instance; if (mm) mm.QuitToMenu();
             Changed?.Invoke();
         }
@@ -510,7 +583,23 @@ public class NetSession : MonoBehaviour
 
     // ---- helpers ------------------------------------------------------------------------------
 
+    // Tests: stand-in for the machine's IPv4 addresses.
+    public static Func<IEnumerable<string>> TestLocalIPs;
+
+    // The one address to share: the first private IPv4, 192.168.* first, then 10.*, then 172.16-31.*.
+    // One address only, so what COPIAR copies is exactly what the join field accepts.
     public static string LocalIP()
+    {
+        var all = new List<string>(TestLocalIPs != null ? TestLocalIPs() : LocalIPs());
+        foreach (var prefix in new[] { "192.168.", "10.", "172." })
+            foreach (var a in all)
+                if (a.StartsWith(prefix) && (prefix != "172." || IsPrivate172(a))) return a;
+        return all.Count > 0 ? all[0] : "127.0.0.1";
+    }
+
+    static bool IsPrivate172(string a) { var p = a.Split('.'); return p.Length == 4 && int.TryParse(p[1], out int b) && b >= 16 && b <= 31; }
+
+    public static List<string> LocalIPs()
     {
         var found = new List<string>();
         try
@@ -524,6 +613,6 @@ public class NetSession : MonoBehaviour
             }
         }
         catch { }
-        return found.Count > 0 ? string.Join(" / ", found) : "127.0.0.1";
+        return found;
     }
 }
