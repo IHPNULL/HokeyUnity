@@ -8,7 +8,9 @@ using UnityEngine;
 //   heading the camera follows: the robot visibly twists, the view catches up slowly.
 // - spring arm: a sphere-cast from above the robot to the chase spot, against the boards, the goals
 //   and other robots (not the robot itself, the puck or the markers). When it's blocked the camera
-//   comes in to the hit at once and eases back out slowly (ArmOutHalfLife).
+//   comes in to the hit at once and eases back out slowly (ArmOutHalfLife). The shorter the arm, the
+//   higher the camera and the more it looks down at the robot (ArmRaise, ArmAimUp), so a robot
+//   backed into the boards stays in frame.
 // - switch: when a team's player takes another robot, the new camera starts at the old camera's
 //   pose and blends to its own over SwitchTime instead of cutting; across more than
 //   SwitchCutDistance it cuts (a blend that long would sweep the whole rink in a quarter second).
@@ -36,6 +38,12 @@ public class RobotCameraRig : MonoBehaviour
     public const float ArmPivotUp = 0.5f;       // the cast starts above the robot: this share of the camera's height
     public const float ArmOutHalfLife = 0.15f;  // pull in at once, ease back out
     public const float ArmFlatMaxY = 100f;      // the low cast (boards only) runs at most this high: under the glass top
+    // As the arm comes in, the camera rises and pitches down onto the robot, so a robot backed into
+    // the boards stays in frame instead of the view showing floor and two arm tips.
+    public const float ArmRaise = 2.2f;         // extra height at a fully pulled-in arm, x the chase height
+    public const float ArmAimUp = 6f;           // ...looking at the robot, tipped up this much (deg): the robot sits low in the view, the ice ahead shows
+    public const float ArmTiltFrom = 0.1f, ArmTiltFull = 0.7f;   // rise / tilt from an arm 10 % short to fully at 70 % short (pinned at the boards ~80 %)
+    public const float ArmTiltInHalfLife = 0.05f; // the rise / tilt follows the arm through a short filter (no pops)
     public const float GoalInTime = 0.7f, GoalOutTime = 0.6f;
     public const float GoalViewBack = 640f, GoalViewUp = 270f, GoalViewSide = 230f, GoalLookUp = 20f;
     public const float ShakeTime = 0.45f, ShakeAngle = 1.4f, ShakeFreq = 22f;
@@ -45,6 +53,7 @@ public class RobotCameraRig : MonoBehaviour
     Vector3 restPos; Quaternion restRot; bool restSet;
     Vector3 followPos, lastRobotPos; float followYaw; bool hasFollow;
     float arm; bool armSet;                     // spring arm length now (world units from the pivot)
+    float armIn;                                // 0 arm out .. 1 fully in, filtered: drives the rise and tilt
     static readonly RaycastHit[] hits = new RaycastHit[24];
 
     // Switch blend.
@@ -63,6 +72,7 @@ public class RobotCameraRig : MonoBehaviour
     public float FollowYaw => followYaw;
     public bool ArmBlocked { get; private set; }  // the spring arm is shorter than the chase offset (tests)
     public float ArmLength => arm;
+    public float ArmIn => armIn;
     // Where the camera would be if it were still welded to the robot (the prefab pose).
     public Vector3 RestPosition => robot.TransformPoint(restPos);
     public Quaternion RestRotation => robot.rotation * restRot;
@@ -134,7 +144,9 @@ public class RobotCameraRig : MonoBehaviour
         var yr = Quaternion.Euler(0, followYaw, 0);
         Vector3 pos = followPos + yr * relPos;
         Quaternion rot = yr * relRot;
+        float full = relPos.magnitude;
         pos = SpringArm(followPos + Vector3.up * (relPos.y * ArmPivotUp), pos, dt, teleport);
+        ArmTilt(ref pos, ref rot, full, yr, relPos, dt, teleport);
 
         // ---- goal view -------------------------------------------------------------------
         var st = mm != null ? mm.state : MatchManager.State.Menu;
@@ -218,6 +230,27 @@ public class RobotCameraRig : MonoBehaviour
         armSet = true;
         ArmBlocked = arm < len - 0.5f;
         return pivot + dir * arm;
+    }
+
+    // The shorter the arm, the higher the camera and the more it looks down at the robot: at a fully
+    // pulled-in arm it sits ArmRaise x the chase height higher, looking down at the robot (ArmAimUp above it).
+    // Straight up from a spot the arm already cleared, so it never crosses the glass; through a short
+    // filter, so a robot sliding past behind doesn't pop the view.
+    void ArmTilt(ref Vector3 pos, ref Quaternion rot, float full, Quaternion yr, Vector3 relPos, float dt, bool reset)
+    {
+        float want = full > 1f ? Mathf.Clamp01((1f - arm / full - ArmTiltFrom) / (ArmTiltFull - ArmTiltFrom)) : 0f;
+        if (reset || dt <= 0f) armIn = want;
+        else armIn += (want - armIn) * Damp(want > armIn ? ArmTiltInHalfLife : ArmOutHalfLife, dt);
+        float k = Smooth(armIn);
+        if (k <= 1e-4f) return;
+        pos += Vector3.up * (Mathf.Max(relPos.y, 0f) * ArmRaise * k);
+        Vector3 look = followPos - pos;
+        if (look.sqrMagnitude < 1f) return;
+        // Up hint between world up and the nose: looking steeply down, the top of the view is still
+        // the way the robot faces (no spin from a degenerate world-up look).
+        Vector3 nose = yr * Vector3.forward;
+        var down = Quaternion.LookRotation(look, Vector3.up + nose) * Quaternion.Euler(-ArmAimUp, 0f, 0f);
+        rot = Quaternion.Slerp(rot, down, k);
     }
 
     // Distance the sphere travels before it touches something that should stop the camera.

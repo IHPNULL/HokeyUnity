@@ -82,6 +82,27 @@ public class CameraArmTest
         Assert.IsTrue(rig.ArmBlocked, "the boards block the arm");
         Assert.Less(maxOver, 0f, "the camera never goes past the glass");
         Assert.Less(maxStep, 4f, "no jitter while pinned");
+        // Pulled in, the camera rises and looks down: the robot stays in frame (not floor and arm tips).
+        var c = rig.GetComponent<Camera>();
+        var rends = blue.GetComponentsInChildren<Renderer>().Where(r => r.enabled && !(r is ParticleSystemRenderer) && !(r is TrailRenderer)).ToArray();
+        var bounds = rends[0].bounds; foreach (var r in rends) bounds.Encapsulate(r.bounds);
+        var vp = c.WorldToViewportPoint(bounds.center);
+        // Screen share of the robot: its bounds' corners, projected, clipped to the view.
+        float x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+        for (int i = 0; i < 8; i++)
+        {
+            var corner = bounds.center + Vector3.Scale(bounds.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+            var q = c.WorldToViewportPoint(corner);
+            if (q.z <= 0f) continue;
+            x0 = Mathf.Min(x0, q.x); x1 = Mathf.Max(x1, q.x); y0 = Mathf.Min(y0, q.y); y1 = Mathf.Max(y1, q.y);
+        }
+        float cover = Mathf.Max(0, Mathf.Min(x1, 1) - Mathf.Max(x0, 0)) * Mathf.Max(0, Mathf.Min(y1, 1) - Mathf.Max(y0, 0));
+        Debug.Log($"PROBE arm tilt: in {rig.ArmIn:F2}, camera {cam.position.y - bp.y:F0} above the robot, pitch {cam.eulerAngles.x:F0}, robot at viewport ({vp.x:F2}, {vp.y:F2}, z {vp.z:F0}), covers {cover:P0}");
+        Assert.Greater(vp.z, 0f, "the robot is in front of the camera");
+        Assert.That(vp.x, Is.InRange(0.2f, 0.8f), "robot inside the view (x)");
+        Assert.That(vp.y, Is.InRange(0.15f, 0.7f), "robot inside the view (y)");
+        Assert.GreaterOrEqual(cover, 0.08f, "the robot fills a fair share of the view");
+        Assert.Greater(rig.ArmIn, 0.3f, "the tilt follows the short arm");
         yield return Shot("F_camera_at_boards");
 
         // Drive away: the arm eases back out, not at once.
@@ -91,6 +112,7 @@ public class CameraArmTest
         yield return Wait(1.6f);
         Assert.IsFalse(rig.ArmBlocked, "out again in open ice");
         Assert.Less((cam.position - rig.RestPosition).magnitude, 5f, "back at the chase spot");
+        Assert.Less(Quaternion.Angle(cam.rotation, rig.RestRotation), 2f, "and at the chase angle");
     }
 
     // F5: another robot right where the chase camera would be (in a scrum, a robot knocked up

@@ -24,7 +24,10 @@ public class GameUI : MonoBehaviour
 
     // HUD
     RectTransform board;
-    Text redScore, blueScore, clockText, periodText;
+    Text redScore, blueScore, clockText, periodText, redTag, blueTag;
+    // 2P: a team tag in a corner of each view (red's top-right, blue's bottom-right), so each
+    // player knows which half is theirs. [0] red, [1] blue.
+    readonly RectTransform[] viewTags = new RectTransform[2];
     // One banner and one countdown per view: the full screen, or each half of the 2P split.
     class BannerView { public Image plate, bar; public Text text; }
     readonly BannerView[] banners = new BannerView[2];
@@ -40,7 +43,7 @@ public class GameUI : MonoBehaviour
     readonly ToolChip[] chips = new ToolChip[2];   // [0] red, [1] blue
 
     // Pause (offline) / menu overlay (online)
-    Text pauseTitle, overlayNote; GameObject btnQuitMenu, btnLeaveMatch; RectTransform pausePanel;
+    Text pauseTitle, overlayNote, optionsNote; GameObject btnQuitMenu, btnLeaveMatch; RectTransform pausePanel;
     public const string OverlayNoteText = "A partida continua. Seu robô fica parado.";
 
     // OPÇÕES (from the title or the pause menu)
@@ -54,6 +57,9 @@ public class GameUI : MonoBehaviour
 
     static readonly Color Bg = new Color(0.04f, 0.07f, 0.13f, 0.88f);
     static readonly Color Panel2 = new Color(1f, 1f, 1f, 0.06f);
+    // Menus over a running match (pause / online MENU, OPÇÕES, result): almost opaque, so the
+    // scene's shapes don't show through the panel.
+    static readonly Color MenuBg = new Color(0.04f, 0.07f, 0.13f, 0.97f);
     static readonly Color Accent = new Color(0.13f, 0.83f, 0.93f);
     static readonly Color Dim = new Color(0.72f, 0.78f, 0.88f);
     static readonly Color Spark = new Color(1f, 0.882f, 0.302f);   // Amarelo Centelha #FFE14D: warnings, "disco preso"
@@ -379,8 +385,8 @@ public class GameUI : MonoBehaviour
 
         redScore = Label(redBox, "0", 70, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Fill(redScore.rectTransform); redScore.rectTransform.offsetMin = new Vector2(0, 18);
         blueScore = Label(blueBox, "0", 70, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Fill(blueScore.rectTransform); blueScore.rectTransform.offsetMin = new Vector2(0, 18);
-        var rn = Label(redBox, "VERMELHO", 18, new Color(1, 1, 1, 0.85f), TextAnchor.LowerCenter, FontStyle.Bold); Fill(rn.rectTransform); rn.rectTransform.offsetMin = new Vector2(0, 6);
-        var bn = Label(blueBox, "AZUL", 18, new Color(1, 1, 1, 0.85f), TextAnchor.LowerCenter, FontStyle.Bold); Fill(bn.rectTransform); bn.rectTransform.offsetMin = new Vector2(0, 6);
+        var rn = redTag = Label(redBox, "VERMELHO", 18, new Color(1, 1, 1, 0.85f), TextAnchor.LowerCenter, FontStyle.Bold); Fill(rn.rectTransform); rn.rectTransform.offsetMin = new Vector2(0, 6);
+        var bn = blueTag = Label(blueBox, "AZUL", 18, new Color(1, 1, 1, 0.85f), TextAnchor.LowerCenter, FontStyle.Bold); Fill(bn.rectTransform); bn.rectTransform.offsetMin = new Vector2(0, 6);
 
         clockText = Label(b.transform, "2:00", 58, Color.white, TextAnchor.UpperCenter, FontStyle.Bold);
         Fill(clockText.rectTransform); clockText.rectTransform.offsetMax = new Vector2(0, -8);
@@ -419,6 +425,16 @@ public class GameUI : MonoBehaviour
         Fill(hudHint.rectTransform); hudHint.rectTransform.offsetMax = new Vector2(-24, 0); hudHint.rectTransform.offsetMin = new Vector2(0, 16);
 
         for (int t = 0; t < 2; t++) chips[t] = BuildChip(t == 1);
+        for (int t = 0; t < 2; t++)
+        {
+            bool blue = t == 1;
+            var tag = Img(blue ? "View Tag Blue" : "View Tag Red", hud.transform, blue ? MatchManager.BlueColor : MatchManager.RedColor, round);
+            tag.raycastTarget = false;
+            var tr = viewTags[t] = tag.rectTransform; tr.sizeDelta = new Vector2(blue ? 120 : 190, 44);
+            var tl = Label(tag.transform, blue ? "AZUL" : "VERMELHO", 26, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Fill(tl.rectTransform);
+            tl.gameObject.name = "Tag";
+            tag.gameObject.SetActive(false);
+        }
         LayoutViews();
     }
 
@@ -507,7 +523,7 @@ public class GameUI : MonoBehaviour
     {
         pause = Stretch("Pause", root);
         var shade = Img("Shade", pause.transform, new Color(0, 0, 0, 0.55f)); Fill(shade.rectTransform);
-        var panel = pausePanel = Img("Panel", pause.transform, Bg, round).rectTransform; panel.sizeDelta = new Vector2(620, 520);
+        var panel = pausePanel = Img("Panel", pause.transform, MenuBg, round).rectTransform; panel.sizeDelta = new Vector2(620, 520);
         var col = Column("Col", panel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(560, 540), 22);
         pauseTitle = Label(col, "PAUSADO", 70, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Size(pauseTitle, 560, 110);
         // Online the menu is an overlay: the match goes on and this player's robot stops driving.
@@ -523,7 +539,7 @@ public class GameUI : MonoBehaviour
     {
         result = Stretch("Result", root);
         var shade = Img("Shade", result.transform, new Color(0, 0, 0, 0.45f)); Fill(shade.rectTransform);
-        var panel = Img("Panel", result.transform, Bg, round).rectTransform; panel.sizeDelta = new Vector2(900, 700);
+        var panel = Img("Panel", result.transform, MenuBg, round).rectTransform; panel.sizeDelta = new Vector2(900, 700);
         var col = Column("Col", panel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(820, 640), 18);
         resultTitle = Label(col, "VITÓRIA!", 92, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Size(resultTitle, 820, 150);
         resultSub = Label(col, "", 40, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Size(resultSub, 820, 60);
@@ -538,10 +554,13 @@ public class GameUI : MonoBehaviour
     {
         options = Stretch("Options", root);
         var shade = Img("Shade", options.transform, new Color(0, 0, 0, 0.45f)); Fill(shade.rectTransform);
-        var panel = Img("Panel", options.transform, Bg, round);
-        var pr = panel.rectTransform; pr.anchorMin = pr.anchorMax = new Vector2(0.5f, 0.5f); pr.sizeDelta = new Vector2(980, 640);
-        var col = Column("Col", panel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(880, 600), 10);
+        var panel = Img("Panel", options.transform, MenuBg, round);
+        var pr = panel.rectTransform; pr.anchorMin = pr.anchorMax = new Vector2(0.5f, 0.5f); pr.sizeDelta = new Vector2(980, 680);
+        var col = Column("Col", panel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(880, 640), 10);
         var h = Label(col, "OPÇÕES", 64, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Size(h, 880, 90);
+        // Opened from the online MENU overlay, the match is still going: say so here too.
+        optionsNote = Label(col, OverlayNoteText, 24, Dim, TextAnchor.MiddleCenter); Size(optionsNote, 880, 30);
+        optionsNote.gameObject.name = "Options Overlay Note"; optionsNote.gameObject.SetActive(false);
         Spacer(col, 6);
         Row(col, "Volume geral", () => Settings.Percent(GameConfig.volume), d => { GameConfig.volume = Settings.Step(GameConfig.volume, d); Settings.Save(); }, () => true);
         Row(col, "Música", () => Settings.Percent(Settings.Music), d => { Settings.Music = Settings.Step(Settings.Music, d); Settings.Save(); }, () => true);
@@ -555,6 +574,7 @@ public class GameUI : MonoBehaviour
     internal void OpenOptions(GameObject from)
     {
         optionsFrom = from;
+        optionsNote.gameObject.SetActive(from == pause && mm && mm.OverlayOpen);
         from.SetActive(false); options.SetActive(true);
         RefreshSetup(); Select(options);
     }
@@ -706,7 +726,7 @@ public class GameUI : MonoBehaviour
             board.anchorMin = board.anchorMax = new Vector2(0.5f, views[1].yMax);
             board.pivot = new Vector2(0.5f, 0.5f);
             board.anchoredPosition = Vector2.zero;
-            board.localScale = Vector3.one * 0.68f;   // 80 high
+            board.localScale = Vector3.one * BoardScale2P;   // 80 high
         }
         else
         {
@@ -715,7 +735,33 @@ public class GameUI : MonoBehaviour
             board.anchoredPosition = new Vector2(0, -18);
             board.localScale = Vector3.one;
         }
+        // At 0.68 scale the board's small text would draw at ~12 px: in 2P its fonts grow so the
+        // tags and the period line stay at 18 px on screen (brand minimum for HUD tags).
+        bool small = views.Length > 1;
+        int tagSize = small ? Mathf.CeilToInt(18f / BoardScale2P) : 18;
+        redTag.fontSize = blueTag.fontSize = tagSize;
+        periodText.fontSize = small ? Mathf.CeilToInt(19f / BoardScale2P) : 20;
+        clockText.fontSize = small ? 52 : 58;
+        redScore.fontSize = blueScore.fontSize = small ? 62 : 70;
+        redScore.rectTransform.offsetMin = blueScore.rectTransform.offsetMin = new Vector2(0, small ? 26 : 18);
+        periodText.rectTransform.offsetMin = new Vector2(0, small ? 24 : 30);
+        // Team tags in the 2P views, in the outer corner opposite the chip (off the split line).
+        for (int t = 0; t < 2; t++)
+        {
+            var tag = viewTags[t]; if (tag == null) continue;
+            bool on = small && !NetSession.Online;
+            if (tag.gameObject.activeSelf != on) tag.gameObject.SetActive(on);
+            if (!on) continue;
+            var v = views[t];   // [0] red on top, [1] blue below
+            bool top = t == 0;
+            tag.anchorMin = tag.anchorMax = new Vector2(v.xMax, top ? v.yMax : v.y);
+            tag.pivot = new Vector2(1, top ? 1 : 0);
+            tag.anchoredPosition = new Vector2(-24, top ? -20 : 64);   // blue: above the Esc hint
+        }
     }
+
+    public const float BoardScale2P = 0.68f;
+    public RectTransform ViewTag(MatchManager.Team t) => viewTags[(int)t];   // tests
 
     // A band of view v, from lo to hi of its height.
     static void Band(RectTransform rt, Rect v, float lo, float hi)
@@ -789,6 +835,19 @@ public class GameUI : MonoBehaviour
     public Rect ViewRect(int i) => views[i];
     public RectTransform BannerPlate(int i) => banners[i].plate.rectTransform;
     public string BannerTextIn(int i) => banners[i].plate.gameObject.activeSelf ? banners[i].text.text : "";
+    // A menu is over the match HUD: pause, the online overlay, or OPÇÕES opened from them.
+    bool MenuCovers => pause.activeSelf || OptionsOpen && optionsFrom == pause;
+    // Tests: a banner plate or text, or a countdown number, is drawn right now.
+    public bool BannersOrCountdownVisible
+    {
+        get
+        {
+            for (int i = 0; i < banners.Length; i++)
+                if (banners[i].plate.gameObject.activeInHierarchy || banners[i].text.enabled && banners[i].text.text != "" && banners[i].text.gameObject.activeInHierarchy) return true;
+            foreach (var ct in countTexts) if (ct.enabled && ct.text != "" && ct.gameObject.activeInHierarchy) return true;
+            return false;
+        }
+    }
     public RectTransform CountdownRect(int i) => countTexts[i].rectTransform;
     public RectTransform ScoreboardRect => board;
     public RectTransform ChipRect(MatchManager.Team t) => chips[(int)t].rt;
@@ -800,7 +859,7 @@ public class GameUI : MonoBehaviour
     void SetBannerBand(BannerView b, Rect v, bool note)
     {
         bool full = v.height > 0.99f;
-        float lo = full ? (note ? 0.70f : 0.55f) : 0.70f, hi = full ? (note ? 0.85f : 0.75f) : 0.90f;
+        float lo = full ? (note ? 0.70f : 0.55f) : 0.62f, hi = full ? (note ? 0.85f : 0.75f) : 0.82f;   // 2P: clear of the board on the split line
         Band(b.text.rectTransform, v, lo, hi);
         b.text.fontSize = full ? (note ? 72 : 110) : (note ? 48 : 64);
     }
@@ -851,7 +910,15 @@ public class GameUI : MonoBehaviour
                 count = n > 0 ? n.ToString() : "";
                 countScale = 1f + 0.35f * ((len - mm.stateTime) % 1f);
             }
-            for (int i = 0; i < views.Length; i++) { countTexts[i].text = count; countTexts[i].transform.localScale = Vector3.one * countScale; }
+            // The pause menu, the online MENU overlay and OPÇÕES over them hide the banners and the
+            // countdown (a VALENDO! plate showed through the overlay panel); they keep running
+            // underneath and come back when the menu closes.
+            bool covered = MenuCovers;
+            for (int i = 0; i < views.Length; i++)
+            {
+                countTexts[i].text = count; countTexts[i].transform.localScale = Vector3.one * countScale;
+                if (countTexts[i].enabled == covered) countTexts[i].enabled = !covered;
+            }
 
             float left = bannerUntil - Time.unscaledTime;
             float a = Mathf.Clamp01(left / 0.4f);
@@ -865,8 +932,9 @@ public class GameUI : MonoBehaviour
                     b.plate.color = new Color(BannerInk.r, BannerInk.g, BannerInk.b, BannerInk.a * a);
                     b.bar.color = new Color(bannerColor.r, bannerColor.g, bannerColor.b, a);
                 }
-                bool on = b.text.text != "";
+                bool on = b.text.text != "" && !covered;
                 if (b.plate.gameObject.activeSelf != on) b.plate.gameObject.SetActive(on);
+                if (b.text.enabled == covered) b.text.enabled = !covered;
             }
 
             UpdateChip(chips[0], MatchManager.Team.Red); UpdateChip(chips[1], MatchManager.Team.Blue);

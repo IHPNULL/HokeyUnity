@@ -147,6 +147,10 @@ public class ScreensTest
             Assert.GreaterOrEqual((p.center.y - v.y) / v.height, 0.6f, "banner " + i + " in the upper part of its view, above the net in the middle");
             Assert.IsFalse(p.Overlaps(board), "banner " + i + " clear of the scoreboard");
         }
+        // The blue (lower) view's banner leaves room under the board on the split line.
+        float gapPx = (board.yMin - OnScreen(ui.BannerPlate(1)).yMax) * 1080f;
+        Debug.Log($"PROBE 2P banner gap under the board: {gapPx:F0} px at 1080p");
+        Assert.GreaterOrEqual(gapPx, 30f, "blue banner a little clear of the scoreboard");
         Shot("E_2p_goal_0.7s");
         mm.QuitToMenu();
     }
@@ -339,6 +343,148 @@ public class ScreensTest
         Assert.AreEqual("Paused", State);
         Assert.IsFalse(Find("Overlay Note").activeInHierarchy, "offline pause: no note");
         Assert.IsFalse(mm.SwitchKeysLive);
+        mm.TogglePause(); yield return null;
+        mm.QuitToMenu();
+    }
+
+    // Fix A: the online MENU overlay (and the offline pause) hide the banners and the countdown,
+    // which showed through the panel (a VALENDO! plate behind MENU); they come back on close.
+    [UnityTest]
+    public IEnumerator MenusHideBannersAndCountdownBehindThem()
+    {
+        yield return Load(GameConfig.Players.One);
+        Assert.IsTrue(NetSession.Instance.Host(), "host");
+        mm.StartMatch();
+        yield return WaitState("Countdown", 2);
+        yield return null; yield return null;
+        Assert.IsTrue(ui.BannersOrCountdownVisible, "countdown number shown");
+        mm.TogglePause(); yield return null; yield return null;
+        Assert.IsTrue(mm.OverlayOpen, "overlay in the countdown");
+        Assert.IsFalse(ui.BannersOrCountdownVisible, "no countdown behind the overlay");
+        mm.TogglePause(); yield return null; yield return null;
+        Assert.IsFalse(mm.OverlayOpen);
+        if (State == "Countdown") Assert.IsTrue(ui.BannersOrCountdownVisible, "countdown back");
+
+        yield return WaitState("Playing", 6);
+        yield return null;
+        Assert.AreEqual("VALENDO!", ui.BannerText);
+        Assert.IsTrue(ui.BannersOrCountdownVisible, "VALENDO! shown");
+        mm.TogglePause(); yield return null; yield return null;
+        Assert.IsTrue(mm.OverlayOpen);
+        Assert.IsFalse(ui.BannersOrCountdownVisible, "no VALENDO! plate behind MENU");
+        Shot("A_online_overlay");
+        // OPÇÕES over the overlay: still hidden.
+        float g = 0; while (g < GameUI.SubmitGuardTime + 0.1f) { g += Time.unscaledDeltaTime; yield return null; }
+        FindIn("Pause", "OPÇÕES Button").GetComponent<Button>().onClick.Invoke(); yield return null; yield return null;
+        Assert.IsTrue(ui.OptionsOpen);
+        Assert.IsFalse(ui.BannersOrCountdownVisible, "nothing behind OPÇÕES either");
+        ui.BackFromOptions(); yield return null;
+        mm.TogglePause(); yield return null; yield return null;
+        Assert.IsFalse(mm.OverlayOpen);
+        NetSession.Instance.Shutdown(); mm.QuitToMenu();
+
+        // Offline pause right after VALENDO!: hidden, and back on unpause while it still has time.
+        mm.StartMatch();
+        yield return WaitState("Playing", 6);
+        yield return null;
+        Assert.IsTrue(ui.BannersOrCountdownVisible);
+        mm.TogglePause(); yield return null; yield return null;
+        Assert.AreEqual("Paused", State);
+        Assert.IsFalse(ui.BannersOrCountdownVisible, "no banner behind PAUSADO");
+        mm.TogglePause(); yield return null; yield return null;
+        Assert.AreEqual("Playing", State);
+        Assert.IsTrue(ui.BannersOrCountdownVisible, "VALENDO! back after unpause");
+        Assert.AreEqual("VALENDO!", ui.BannerText);
+        mm.QuitToMenu();
+    }
+
+    // UX round: in 2P the shrunk scoreboard's text stays readable (>= 14 px at 1080p, target 18)
+    // and the board still takes 5 % or less of each view.
+    [UnityTest]
+    public IEnumerator TwoPlayerScoreboardTextIsReadable()
+    {
+        yield return Load(GameConfig.Players.Two);
+        mm.StartMatch();
+        yield return null; yield return null;
+        Assert.AreEqual(2, ui.ViewCount);
+        var canvas = ui.ScoreboardRect.GetComponentInParent<Canvas>().rootCanvas.transform;
+        foreach (var t in ui.ScoreboardRect.GetComponentsInChildren<Text>(true))
+        {
+            float px = t.fontSize * t.transform.lossyScale.y / canvas.lossyScale.y;   // reference space = 1080p pixels
+            Debug.Log($"PROBE 2P board text '{t.text}': {px:F1} px");
+            Assert.GreaterOrEqual(px, 14f, $"'{t.text}' readable at 1080p");
+        }
+        foreach (var n in new[] { "VERMELHO", "AZUL" })
+        {
+            var tag = ui.ScoreboardRect.GetComponentsInChildren<Text>(true).First(x => x.text == n);
+            Assert.GreaterOrEqual(tag.fontSize * tag.transform.lossyScale.y / canvas.lossyScale.y, 18f, n + " tag at the brand minimum");
+        }
+        var board = OnScreen(ui.ScoreboardRect);
+        for (int i = 0; i < 2; i++)
+        {
+            var v = ui.ViewRect(i);
+            float w = Mathf.Max(0, Mathf.Min(board.xMax, v.xMax) - Mathf.Max(board.xMin, v.xMin)), h = Mathf.Max(0, Mathf.Min(board.yMax, v.yMax) - Mathf.Max(board.yMin, v.yMin));
+            float share = w * h / (v.width * v.height);
+            Debug.Log($"PROBE 2P board covers {share:P1} of view {i}");
+            Assert.LessOrEqual(share, 0.05f, "board small in view " + i);
+        }
+        mm.QuitToMenu();
+    }
+
+    // UX round: each 2P view carries its team tag, inside its own view, off the split line; none in 1P.
+    [UnityTest]
+    public IEnumerator TwoPlayerViewsCarryTheirTeamTag()
+    {
+        yield return Load(GameConfig.Players.Two);
+        mm.StartMatch();
+        yield return null; yield return null;
+        float split = CamRect(mm, Team.Blue).yMax;
+        foreach (var t in new[] { Team.Red, Team.Blue })
+        {
+            var tag = ui.ViewTag(t);
+            Assert.IsTrue(tag.gameObject.activeInHierarchy, t + " tag shown");
+            Assert.AreEqual(t == Team.Red ? "VERMELHO" : "AZUL", tag.GetComponentInChildren<Text>().text);
+            var r = OnScreen(tag);
+            AssertInside(r, CamRect(mm, t), t + " tag");
+            AssertOffLine(r, split, t + " tag");
+            Assert.IsFalse(r.Overlaps(OnScreen(ui.ScoreboardRect)), t + " tag clear of the scoreboard");
+        }
+        mm.QuitToMenu();
+        GameConfig.players = GameConfig.Players.One;
+        mm.StartMatch();
+        yield return null; yield return null;
+        Assert.IsFalse(ui.ViewTag(Team.Red).gameObject.activeInHierarchy || ui.ViewTag(Team.Blue).gameObject.activeInHierarchy, "no view tags in 1P");
+        mm.QuitToMenu();
+    }
+
+    // UX round: OPÇÕES opened from the online overlay keeps the "match goes on" note; offline it's absent.
+    [UnityTest]
+    public IEnumerator OptionsFromTheOnlineOverlayKeepTheNote()
+    {
+        yield return Load(GameConfig.Players.One);
+        Assert.IsTrue(NetSession.Instance.Host(), "host");
+        mm.StartMatch();
+        yield return WaitState("Playing", 6);
+        mm.TogglePause(); yield return null;
+        Assert.IsTrue(mm.OverlayOpen);
+        float g = 0; while (g < GameUI.SubmitGuardTime + 0.1f) { g += Time.unscaledDeltaTime; yield return null; }
+        FindIn("Pause", "OPÇÕES Button").GetComponent<Button>().onClick.Invoke(); yield return null;
+        Assert.IsTrue(ui.OptionsOpen);
+        bool NoteShown() => Find("Options").GetComponentsInChildren<Text>(false).Any(x => x.text == GameUI.OverlayNoteText && x.isActiveAndEnabled);
+        Assert.IsTrue(NoteShown(), "overlay note on OPÇÕES online");
+        Shot("A_online_opcoes");
+        ui.BackFromOptions(); yield return null;
+        mm.TogglePause(); yield return null;
+        NetSession.Instance.Shutdown(); mm.QuitToMenu();
+
+        mm.StartMatch();
+        yield return WaitState("Playing", 6);
+        mm.TogglePause(); yield return null;
+        Assert.AreEqual("Paused", State);
+        FindIn("Pause", "OPÇÕES Button").GetComponent<Button>().onClick.Invoke(); yield return null;
+        Assert.IsTrue(ui.OptionsOpen);
+        Assert.IsFalse(NoteShown(), "offline: no overlay note on OPÇÕES");
+        ui.BackFromOptions(); yield return null;
         mm.TogglePause(); yield return null;
         mm.QuitToMenu();
     }

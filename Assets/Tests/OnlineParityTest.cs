@@ -208,6 +208,37 @@ public class OnlineParityTest
         Assert.IsFalse(reds[0].GetComponentInChildren<Camera>(true).gameObject.activeSelf, "the old robot's camera is off");
     }
 
+    // F1 on screen: the joiner's tool chip (GameUI no longer gates it for the joiner) shows RECARGA
+    // and DISCO PRESO straight from the host's snapshots.
+    [UnityTest]
+    public IEnumerator JoinerChipShowsToolStateFromSnapshots()
+    {
+        yield return HostMatch(GameConfig.Format.OneVsOne, new[] { "omega", "faisca", "ima" }, new[] { "faisca", "canhao", "trator" });
+        StillAll();
+        var red0 = mm.TeamRobots(Team.Red)[0]; var prb = mm.Puck.GetComponent<Rigidbody>();
+        var redTools = red0.GetComponent<RobotTools>();
+        Assert.AreEqual(RobotTool.Claw, redTools.Tool, "red (the joiner) has the claw");
+        var ui = mm.GetComponent<GameUI>();
+
+        // Host: the claw holds the puck -> snapshot B; the claw cooling down after a release -> snapshot A.
+        yield return Catch(red0, prb, new Vector3(200, 0, 400));
+        Assert.IsTrue(redTools.Holding, "host: red's claw holds the puck");
+        var holding = NetSession.SnapshotBytes(mm);
+        redTools.SetNetState(2f, false);
+        var cooling = NetSession.SnapshotBytes(mm);
+
+        NetSession.SetTestRole(NetSession.Role.Client, true);
+        mm.SetRemoteView(true);
+        foreach (var r in All) r.GetComponent<RobotTools>().SetNetState(0f, false);
+        NetSession.ApplySnapshot(cooling, mm);
+        yield return null; yield return null;
+        Assert.AreEqual("RECARGA", ui.ChipStatus(Team.Red), "joiner chip: cooldown from the snapshot");
+        Assert.AreEqual("", ui.ChipStatus(Team.Blue), "no chip for the host's robot on the joiner");
+        NetSession.ApplySnapshot(holding, mm);
+        yield return null; yield return null;
+        Assert.AreEqual("DISCO PRESO", ui.ChipStatus(Team.Red), "joiner chip: claw holding from the snapshot");
+    }
+
     static float Heading(Quaternion r) { var f = r * Vector3.down; return Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg; }
     static float CamYaw(Quaternion q) { var f = q * Vector3.forward; return Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg; }
 
