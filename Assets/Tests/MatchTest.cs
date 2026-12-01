@@ -684,10 +684,9 @@ public class MatchTest
         mm.QuitToMenu();
     }
 
-    // I1: a puck lying alone on open ice isn't stuck (somebody is on the way), and the stuck clock
-    // doesn't run in a goal pause or a countdown.
+    // I1: the stuck clock doesn't run in a goal pause or a countdown.
     [UnityTest]
-    public IEnumerator LonePuckAndGoalPauseAreNotStuck()
+    public IEnumerator GoalPauseIsNotStuck()
     {
         yield return Load();
         GameConfig.players = GameConfig.Players.Two; GameConfig.kind = GameConfig.Kind.QuickMatch;
@@ -695,12 +694,7 @@ public class MatchTest
         mm.StartMatch();
         yield return WaitState("Playing", 5);
         StillAll();
-        Time.timeScale = 2f;
-        float t = 0; while (t < MatchManager.StuckTime + 1.5f) { t += Time.deltaTime; yield return null; }
-        Time.timeScale = 1f;
-        Assert.AreEqual("Playing", State, "a lone puck at rest doesn't face off");
-        Assert.AreEqual(0, mm.StuckFaceoffs);
-        Assert.AreEqual(0f, mm.StuckFor, "no robot on it: the clock doesn't run");
+        float t;
 
         // A robot on it: the clock runs...
         var prb = mm.Puck.GetComponent<Rigidbody>();
