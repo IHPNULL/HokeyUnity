@@ -115,7 +115,7 @@ public class RobotFx : MonoBehaviour
             {
                 if (!r) continue;
                 var m = r.sharedMaterial;
-                var baseGlow = m && m.HasProperty("_EmissionColor") ? m.GetColor("_EmissionColor") : new Color(0.4f, 0.8f, 2.5f);
+                var baseGlow = m && m.HasProperty("_EmissionColor") ? m.GetColor("_EmissionColor") : Color.black;
                 mpb.SetColor("_EmissionColor", baseGlow * k);
                 r.SetPropertyBlock(mpb);
             }

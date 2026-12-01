@@ -5,7 +5,8 @@ using UnityEngine;
 // Rule 1: get behind the puck on the line to the target goal, then charge through it;
 //         if the robot is on the wrong side of the puck, swing around it instead of pushing it home.
 // Rule 2: steer toward that point, slowing down for sharp turns; back up when stuck.
-// Difficulty = top speed fraction + how late the AI sees the puck + how far it lets the puck drift.
+// Difficulty = top speed fraction + how late the AI sees the puck + how far it lets the puck drift
+// + how often its no-delay keeper reflex fires + how fast it races back.
 public class AIRobotInput : MonoBehaviour, IRobotInput
 {
     public Transform puck;
@@ -19,6 +20,18 @@ public class AIRobotInput : MonoBehaviour, IRobotInput
     public Role role = Role.Attack;
 
     public float speedFraction = 0.8f, reactionDelay = 0.18f, aimError = 40f;
+    // G8: the keeper reflex reads the real puck with no delay, so on Fácil it only fires on some
+    // chances (one roll per chance: the moment its condition starts; a condition that flickers off
+    // for under ChanceGap keeps its roll), and racing back to defend tops out at sprintFraction
+    // instead of 0.9 for everyone. The own-goal dodge stays on at every level: it never blocks the
+    // player, it only stops the AI pushing the puck into its own net (rolling it made Fácil score
+    // on itself and stall in its own corner).
+    public float reflexChance = 1f, sprintFraction = 0.9f;
+    public int KeeperTriggers { get; private set; }   // keeper reflexes that fired (tests, the sim)
+    public int KeeperChances { get; private set; }    // ...and the chances it had
+    bool keeperWas, keeperGo; float keeperEnded = -10f;
+    const float ChanceGap = 0.2f;
+    public System.Func<float> Roll = () => Random.value;   // tests can make the dice fixed
 
     public float Drive { get; private set; }
     public float Turn { get; private set; }
@@ -88,9 +101,9 @@ public class AIRobotInput : MonoBehaviour, IRobotInput
     {
         switch (d)
         {
-            case GameConfig.Difficulty.Easy: speedFraction = 0.55f; reactionDelay = 0.40f; aimError = 110f; break;
-            case GameConfig.Difficulty.Medium: speedFraction = 0.78f; reactionDelay = 0.20f; aimError = 55f; break;
-            default: speedFraction = 0.97f; reactionDelay = 0.06f; aimError = 15f; break;
+            case GameConfig.Difficulty.Easy: speedFraction = 0.55f; reactionDelay = 0.40f; aimError = 110f; reflexChance = 0.5f; sprintFraction = 0.7f; break;
+            case GameConfig.Difficulty.Medium: speedFraction = 0.78f; reactionDelay = 0.20f; aimError = 55f; reflexChance = 0.8f; sprintFraction = 0.9f; break;
+            default: speedFraction = 0.97f; reactionDelay = 0.06f; aimError = 15f; reflexChance = 1f; sprintFraction = 0.9f; break;
         }
     }
 
@@ -248,7 +261,11 @@ public class AIRobotInput : MonoBehaviour, IRobotInput
         {
             Vector3 rp = PuckPos; rp.y = 0; Vector3 rv = puckBody.linearVelocity; rv.y = 0;
             Vector3 toNet = og - rp; float dn = toNet.magnitude;
-            if (!carry && dn < 520f && Vector3.Dot(rv, toNet / Mathf.Max(dn, 1f)) > 100f && Vector3.Distance(me, og) > Vector3.Distance(rp, og) - 30f)
+            bool chance = !carry && dn < 520f && Vector3.Dot(rv, toNet / Mathf.Max(dn, 1f)) > 100f && Vector3.Distance(me, og) > Vector3.Distance(rp, og) - 30f;
+            if (chance && !keeperWas && now - keeperEnded > ChanceGap) { keeperGo = Roll() < reflexChance; KeeperChances++; if (keeperGo) KeeperTriggers++; }
+            if (!chance && keeperWas) keeperEnded = now;
+            keeperWas = chance;
+            if (chance && keeperGo)
             {
                 Vector3 block = og - outward * 70f + Vector3.forward * Mathf.Clamp(rp.z - og.z, -200f, 200f);
                 // Reach the block point around the puck's far side, never through it.
@@ -310,7 +327,7 @@ public class AIRobotInput : MonoBehaviour, IRobotInput
             }
         Action = act;
 
-        Drive = drive * ((sprint || keeper) && role != Role.Defend ? Mathf.Max(speedFraction, 0.9f) : speedFraction);
+        Drive = drive * ((sprint || keeper) && role != Role.Defend ? Mathf.Max(speedFraction, sprintFraction) : speedFraction);
         Turn = turn;
     }
 }

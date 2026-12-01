@@ -97,7 +97,7 @@ public class OnlineParityTest
         var hostHold = All.Select(r => r.GetComponent<RobotTools>().Holding).ToArray();
         var snap = NetSession.SnapshotBytes(mm);
         Debug.Log($"PROBE snapshot v{NetSession.SnapshotVersion}: {snap.Length} bytes; host cooldowns {string.Join(" ", hostCd.Select(c => c.ToString("F2")))} holding {string.Join(" ", hostHold)}");
-        Assert.AreEqual(250, snap.Length, "snapshot size: 226 (v1) + 4 per robot");
+        Assert.AreEqual(252, snap.Length, "snapshot size: 226 (v1) + 4 per robot (v2) + 2 shots (v3)");
 
         // Now the joiner: tools stop running here, their state is wiped, then one snapshot arrives.
         NetSession.SetTestRole(NetSession.Role.Client, true);

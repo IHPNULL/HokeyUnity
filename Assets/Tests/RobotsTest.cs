@@ -272,9 +272,10 @@ public class RobotsTest
         Debug.Log($"PROBE wheels: rolled {a1 - a0:F0} deg in 0.5 s at 800");
         Assert.Greater(Mathf.Abs(a1 - a0), 300f, "wheels spin with speed");
 
-        // Hard stop: the body dives forward.
+        // Hard stop: the body dives forward. Wait on game time, not on frames: batch mode renders a
+        // frame in under 1 ms, so 20 frames used to end before a single physics step saw the stop.
         float maxPitch = 0;
-        for (int i = 0; i < 20; i++) { rb.linearVelocity = Vector3.zero; yield return null; maxPitch = Mathf.Max(maxPitch, fx.Tilt.x); }
+        for (float t = 0; t < 0.4f; t += Time.deltaTime) { rb.linearVelocity = Vector3.zero; yield return null; maxPitch = Mathf.Max(maxPitch, fx.Tilt.x); }
         Debug.Log($"PROBE tilt: nose dive {maxPitch:F1} deg on a hard stop");
         Assert.Greater(maxPitch, 2f, "body tilts on braking");
     }
@@ -291,8 +292,10 @@ public class RobotsTest
         brb.position = new Vector3(634, brb.position.y, 160);
         yield return new WaitForFixedUpdate();
         brb.linearVelocity = new Vector3(0, 0, 1600);
+        // Up to 0.6 s of game time (not a frame count: batch mode frames take under 1 ms, and 40 of
+        // them ended with the robots still 200 units apart).
         int sparks = 0;
-        for (int i = 0; i < 40 && sparks == 0; i++) { yield return null; sparks = FxPool.SparkCount; }
+        for (float t = 0; t < 0.6f && sparks == 0; t += Time.deltaTime) { yield return null; sparks = FxPool.SparkCount; }
         Debug.Log("PROBE sparks: " + sparks);
         Assert.Greater(sparks, 0, "robot crash throws sparks");
 
@@ -366,5 +369,98 @@ public class RobotsTest
             Assert.AreEqual(1, whiffs, "a hit doesn't clack");
         }
         finally { GameSfxHook.Whiff = prev; }
+    }
+
+    // G9 (1)-(3): every light on every robot is its team colour, no light blooms (flat, under the
+    // 1.0 bloom threshold), the accent is trim only (emission <= 0.25), the Ímã's magnets are in the
+    // team colour, and the deck carries a white mark that isn't colour: blue a chevron, red two bars.
+    [UnityTest]
+    public IEnumerator RobotLightsAreTeamColouredWithDeckMarks()
+    {
+        yield return Load(GameConfig.Players.Two, GameConfig.Format.ThreeVsThree);
+        GameConfig.blueRobots = new[] { "trator", "faisca", "ima" }; GameConfig.redRobots = new[] { "ima", "canhao", "omega" };
+        mm.ApplyLoadouts(); yield return null;
+        int lights = 0;
+        foreach (var team in new[] { MatchManager.Team.Red, MatchManager.Team.Blue })
+        {
+            bool red = team == MatchManager.Team.Red;
+            var want = red ? MatchManager.RedColor : MatchManager.BlueColor;
+            var wantDir = new Vector3(want.r, want.g, want.b).normalized;
+            foreach (var robot in mm.TeamRobots(team))
+            {
+                var loadout = robot.transform.Find("Loadout");
+                var fx = robot.GetComponent<RobotFx>();
+                var mats = loadout.GetComponentsInChildren<Renderer>(true).SelectMany(r => r.sharedMaterials.Select(m => (r.name, m)))
+                    .Append(("Brake On", fx.brakeOn)).Append(("Brake Off", fx.brakeOff));
+                foreach (var (part, m) in mats)
+                {
+                    if (!m || !m.IsKeywordEnabled("_EMISSION")) continue;
+                    var e = m.GetColor("_EmissionColor");
+                    string where = $"{robot.name} {part}";
+                    Assert.LessOrEqual(e.maxColorComponent * (part == "Magnet" ? 1.5f : 1f), RobotLoadout.MaxEmission + 1e-3f, where + ": no glow halo");
+                    if (e.maxColorComponent <= RobotLoadout.TrimLevel + 1e-3f) continue;   // trim (accent, marks, numbers, headlights)
+                    lights++;
+                    Assert.Greater(Vector3.Dot(new Vector3(e.r, e.g, e.b).normalized, wantDir), 0.995f, where + ": light in the team colour, was " + e);
+                }
+                Assert.IsNull(Part(robot.name, "Chevrons"), robot.name + ": no accent chevrons");
+                var mark = Part(robot.name, red ? RobotLoadout.RedMarkName : RobotLoadout.BlueMarkName);
+                Assert.IsNotNull(mark, robot.name + ": team mark on the deck");
+                Assert.IsNull(Part(robot.name, red ? RobotLoadout.BlueMarkName : RobotLoadout.RedMarkName), robot.name + ": not the other team's mark");
+                var mc = mark.GetComponent<Renderer>().sharedMaterial.GetColor("_BaseColor");
+                Assert.Greater(Mathf.Min(mc.r, mc.g, mc.b), 0.85f, "mark is white");
+            }
+        }
+        // The Ímã on each team: its magnet pads are that team's colour.
+        foreach (var (robot, red) in new[] { ("unidadeverm", true), ("Unidadeazul 3", false) })
+        {
+            var pads = Find(robot).transform.Find("Loadout").GetComponentsInChildren<Renderer>(true).Where(r => r.name == "Magnet").ToArray();
+            Assert.AreEqual(4, pads.Length, robot + " magnets");
+            var e = pads[0].sharedMaterial.GetColor("_EmissionColor");
+            if (red) Assert.Greater(e.r, e.b * 2f, "red Ímã magnets are red"); else Assert.Greater(e.b, e.r * 2f, "blue Ímã magnets are blue");
+        }
+        Debug.Log($"PROBE team lights: {lights} lit materials checked");
+        Assert.Greater(lights, 20);
+    }
+
+    // G9 review frames (G_SHOT_DIR only): the red Ímã and the blue Trator side by side in the arena,
+    // from above (deck marks) and low from the front (team glow). RenderTexture shots: batch mode
+    // never resumes WaitForEndOfFrame.
+    [UnityTest]
+    public IEnumerator TeamColourShots([Values(0, 1, 2)] int arena, [Values("ima/trator", "canhao/faisca", "faisca/canhao")] string pair)
+    {
+        var dir = System.Environment.GetEnvironmentVariable("G_SHOT_DIR");
+        if (dir == null) { Assert.Pass("no G_SHOT_DIR"); yield break; }
+        Time.timeScale = 1f;
+        GameConfig.format = GameConfig.Format.OneVsOne; GameConfig.players = GameConfig.Players.Two; GameConfig.kind = GameConfig.Kind.QuickMatch; GameConfig.arena = arena;
+        // red/blue in robot 0 of each team: Ímã and Trator (G9), and Faísca and Canhão on both teams (their arm chevrons are gone).
+        string redBot = pair.Split('/')[0], blueBot = pair.Split('/')[1];
+        GameConfig.blueRobots = new[] { blueBot, "faisca", "omega" }; GameConfig.redRobots = new[] { redBot, "canhao", "omega" };
+        SceneManager.LoadScene("MENU");
+        yield return null; yield return null;
+        mm = MatchManager.Instance;
+        ArenaTheme.Apply(arena);
+        mm.ApplyLoadouts(); yield return null;
+        Find("UI Canvas").SetActive(false);
+        var c = Rink.Center;
+        foreach (var (name, x) in new[] { ("unidadeverm", -170f), ("Unidadeazul", 170f) })
+        {
+            var r = Find(name); var rb = r.GetComponent<Rigidbody>();
+            var pos = new Vector3(c.x + x, rb.position.y, c.z);
+            var rot = Quaternion.FromToRotation(-r.transform.up, Vector3.back) * r.transform.rotation;   // nose toward -z (camera side)
+            rb.position = pos; rb.rotation = rot; r.transform.SetPositionAndRotation(pos, rot);
+        }
+        { var prb = Find("PUCK").GetComponent<Rigidbody>(); var pp = new Vector3(c.x, prb.position.y, c.z - 420f); prb.position = pp; prb.transform.position = pp; }
+        foreach (var cam0 in Object.FindObjectsByType<Camera>(FindObjectsSortMode.None)) cam0.gameObject.SetActive(false);
+        var cam = new GameObject("Probe Cam").AddComponent<Camera>(); cam.depth = 100; cam.fieldOfView = 35; cam.farClipPlane = 20000;
+        foreach (var (shot, p, look) in new[] {
+            ("front", new Vector3(c.x, 230, c.z - 820), new Vector3(c.x, 40, c.z)),
+            ("above", new Vector3(c.x, 620, c.z + 160), new Vector3(c.x, 0, c.z - 20)),
+            ("chase", new Vector3(c.x, 260, c.z + 700), new Vector3(c.x, 40, c.z)) })
+        {
+            cam.transform.position = p; cam.transform.LookAt(look);
+            yield return new WaitForSeconds(0.3f);
+            GoalMomentShotsTest.Shot($"g9_{redBot}_red_{blueBot}_blue_arena{arena}_{shot}", dir);
+        }
+        Object.Destroy(cam.gameObject);
     }
 }

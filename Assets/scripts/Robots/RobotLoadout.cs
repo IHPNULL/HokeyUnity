@@ -120,28 +120,42 @@ public static class RobotLoadout
 
     // ---- materials ------------------------------------------------------------------------------
 
+    // G9: every light on a robot is its team colour (brand red #F24D4D / blue #4D94FF), so the
+    // brightest parts say the team, not the robot. The robot's own accent is trim only (emission
+    // 0.25). Art direction v3: flat, no glow halo, so every emission stays under the bloom
+    // threshold (1.0): lit parts read as solid colour, not as neon.
+    public const float LightLevel = 0.8f, TrimLevel = 0.25f, MaxEmission = 1f;
+    public static Color TeamLight(bool red) => red ? MatchManager.RedColor : MatchManager.BlueColor;
+
     static RobotParts.Palette Palette(RobotSpec spec, bool red)
     {
         var team = red ? new Color(0.78f, 0.06f, 0.08f) : new Color(0.06f, 0.24f, 0.95f);
-        var led = red ? new Color(4.2f, 0.35f, 0.3f) : new Color(0.3f, 1.0f, 4.4f);
+        var light = TeamLight(red);
         var acc = spec.accent;
         return new RobotParts.Palette
         {
-            paint = Mat(team, 0.55f, 0.82f),
+            // Flat paint (art v3): low metal and gloss. At 0.55 / 0.82 the blue hull mirrored the arena
+            // lights as a cyan-to-white streak in the chase view, which read as a glow in the puck's colour.
+            paint = Mat(team, 0.1f, 0.35f),
             gun = Mat(new Color(0.30f, 0.31f, 0.35f), 0.4f, 0.6f),
             carbon = Mat(new Color(0.035f, 0.037f, 0.045f), 0.4f, 0.72f),
-            steel = Mat(new Color(0.70f, 0.72f, 0.76f), 0.92f, 0.68f),
+            steel = Mat(new Color(0.70f, 0.72f, 0.76f), 0.6f, 0.4f),   // satin, not a mirror: the Faísca deck read as a white glare
             glass = Mat(new Color(0.02f, 0.025f, 0.035f), 0.3f, 0.95f),
-            led = Mat(team * 0.5f, 0f, 0.8f, led),
-            glow = Mat(acc, 0f, 0.8f, acc * 2.0f),
-            accent = Mat(acc, 0.2f, 0.7f, acc * 0.25f),
+            led = Mat(light * 0.15f, 0f, 0.5f, light * LightLevel),
+            glow = Mat(light * 0.15f, 0f, 0.5f, light * LightLevel),
+            accent = Mat(acc, 0.2f, 0.7f, acc * TrimLevel),
             rubber = Mat(new Color(0.045f, 0.045f, 0.05f), 0f, 0.35f),
-            white = Mat(Color.white, 0f, 0.9f, new Color(3.2f, 3.2f, 3.0f)),
+            white = Mat(Color.white, 0f, 0.6f, Color.white * TrimLevel),            // headlights
             copper = Mat(new Color(0.85f, 0.45f, 0.2f), 0.9f, 0.7f),
-            flame = Mat(new Color(1f, 0.55f, 0.1f), 0, 0.5f, new Color(4f, 1.6f, 0.2f)),
-            magnet = Mat(new Color(0.3f, 0.5f, 1f), 0.6f, 0.5f, new Color(0.4f, 0.8f, 2.5f)),
+            flame = Mat(light, 0f, 0.5f, light * LightLevel),
+            // Ima's pads: team colour; RobotFx pulses them 0.6..1.5x, still under the threshold.
+            magnet = Mat(light * 0.3f, 0.6f, 0.5f, light * (MaxEmission / 1.5f * 0.95f)),
         };
     }
+
+    // Brake lights in the team colour too (a red flash on a blue robot read as the other team).
+    static Material BrakeOn(bool red) => Mat(TeamLight(red) * 0.3f, 0f, 0.8f, TeamLight(red) * 0.95f);
+    static Material BrakeOff(bool red) => Mat(TeamLight(red) * 0.25f, 0f, 0.8f);
 
     static void Build(Transform root, RobotSpec spec, RobotTools tool, RobotParts.Palette p)
     {
@@ -221,9 +235,13 @@ public static class RobotLoadout
         var fx = robot.GetComponent<RobotFx>() ?? robot.AddComponent<RobotFx>();
         fx.Reset(spec.size);
         fx.wheels.Clear(); fx.brakeLights.Clear(); fx.magnets.Clear(); fx.flames.Clear(); fx.boost = null;
-        fx.brakeOn = RobotLoadoutMats.BrakeOn; fx.brakeOff = RobotLoadoutMats.BrakeOff;
+        fx.brakeOn = BrakeOn(red); fx.brakeOff = BrakeOff(red);
 
         RobotParts.Chassis(root, spec, p, fx);
+        foreach (var b in fx.brakeLights) if (b) b.sharedMaterial = fx.brakeOff;
+        // The accent chevrons on the arm tops would read as the blue team's mark on a red robot.
+        foreach (var c in root.GetComponentsInChildren<Transform>(true)) if (c.name == "Chevrons") Object.Destroy(c.gameObject);
+        TeamMark(root, spec, red);
         Number(root, slot);
 
         // Tool visuals that animate.
@@ -231,6 +249,33 @@ public static class RobotLoadout
         foreach (var f in root.GetComponentsInChildren<Renderer>(true)) if (f.name == "Magnet") fx.magnets.Add(f);
         if (spec.tool == RobotTool.Booster) fx.boost = BoostParticles(root);
     }
+
+    // G9 (3): a team cue that isn't colour, flat white on the deck (the bumper top that fills the
+    // pocket): blue gets a chevron pointing at the nose, red two bars across.
+    public const string BlueMarkName = "Team Chevron", RedMarkName = "Team Bars";
+    static void TeamMark(Transform root, RobotSpec spec, bool red)
+    {
+        float back = BackFor(spec.tool);
+        const float z = -0.06f + 0.11f + 0.004f;               // bumper top (RobotParts.PocketBumper: 0.22 tall at z -0.06)
+        float y0 = back + 0.10f, y1 = PocketBack - 0.06f;     // usable deck, nose side to back
+        float mid = (y0 + y1) / 2f, h = Mathf.Min(0.36f, y1 - y0);
+        const float th = 0.10f;
+        var mesh = RobotParts.M((red ? "teambars" : "teamchevron") + back.ToString("F2"), f =>
+        {
+            if (red)
+                foreach (var y in new[] { mid - h * 0.3f, mid + h * 0.3f })
+                    f.Flat(Vector3.forward, new Vector3(-0.36f, y - th / 2, z), new Vector3(0.36f, y - th / 2, z), new Vector3(0.36f, y + th / 2, z), new Vector3(-0.36f, y + th / 2, z));
+            else
+            {
+                float tip = mid - h / 2, w = 0.38f;
+                f.Flat(Vector3.forward, new Vector3(-w, tip + h - th, z), new Vector3(0, tip, z), new Vector3(0, tip + th * 1.3f, z), new Vector3(-w, tip + h, z));
+                f.Flat(Vector3.forward, new Vector3(0, tip, z), new Vector3(w, tip + h - th, z), new Vector3(w, tip + h, z), new Vector3(0, tip + th * 1.3f, z));
+            }
+        });
+        RobotParts.Part(root, red ? RedMarkName : BlueMarkName, mesh, Vector3.zero, MarkMat);
+    }
+    // Paper white (#F3EFE6), lit, with only enough emission to read in the dark arena.
+    static Material MarkMat => Mat(new Color(0.953f, 0.937f, 0.902f), 0f, 0.3f, new Color(0.953f, 0.937f, 0.902f) * TrimLevel);
 
     // Slot number (1-3) on both arm tops, readable from the chase camera behind the robot. The arm
     // top is flat across and slopes down toward the nose between y = -0.55 and -0.82.
@@ -246,7 +291,7 @@ public static class RobotLoadout
                 PixelFont.Text(f, n.ToString(), new Vector3(s * 0.715f, y, RobotParts.ArmTop(y) + 0.004f), Vector3.right, up, normal, px);
         }), Vector3.zero, NumberMat);
     }
-    static Material NumberMat => Mat(Color.white, 0f, 0.8f, new Color(1.6f, 1.6f, 1.5f));
+    static Material NumberMat => Mat(Color.white, 0f, 0.8f, Color.white * TrimLevel);
 
     static ParticleSystem BoostParticles(Transform root)
     {

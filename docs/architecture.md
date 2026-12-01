@@ -43,7 +43,14 @@ Menu → Countdown → Playing ⇄ GoalPause
 ```
 
 - A period ends when its clock runs out or a team reaches `GameConfig.goalsPerPeriod`. A tie goes to
-  sudden death. The first team to win 2 periods wins.
+  sudden death: 90 s (`SuddenDeathTime`) on the clock and the next goal wins. If time runs out, the
+  team with more shots on goal in the period (`ShotsRed` / `ShotsBlue`) wins it; level shots mean a
+  new face-off and another 90 s. The first team to win 2 periods wins.
+- A shot on goal is the puck in front of a net (within `ShotZoneDepth` of the mouth, from the net's
+  trigger) moving at it faster than `MinShotSpeed` on a line between the posts, once per approach. A
+  save is a shot; a goal always is one (`IsShotOnGoal`, `TrackShots`, host only).
+- Countdowns: 3 s for a new period or sudden death, 2 s after a goal (`GoalCountdownTime`) and after
+  the puck left the rink. The period break shows who won it, then "PERÍODOS: AZUL 1 x 0 VERMELHO".
 - Goals are counted by the puck's trigger hits on a `Goal` (each net's trigger, `owner` = the team
   defending it). `Puck` calls `MatchManager.ScoreGoal(team)`, which owns `GoalsRed` / `GoalsBlue`,
   starts the goal pause during play and raises `GoalScored` (crowd, scoreboard).
@@ -52,6 +59,8 @@ Menu → Countdown → Playing ⇄ GoalPause
   `FxPool.GoalBurst` (flat paper confetti in the scorer's colour) and `FxPool.GoalFrameFlash`.
 - A puck that leaves the rink during play raises `Puck.OutOfPlay`: the "DISCO FORA" banner and a
   face-off with a 2 s countdown (`MatchManager.CountdownLength`).
+- Robot lights: every emissive part is the team colour, under the bloom threshold (flat, no halo);
+  the robot's accent is trim. The deck carries a white mark: a chevron for blue, two bars for red.
 - `RobotMotor.Frozen` holds every robot still during menus, countdowns and goal pauses.
 - UI hooks: the `StateChanged` and `Banner` events. Banners are also sent to the online peer.
 
@@ -83,7 +92,9 @@ current size. `MatchManager.ApplyFormat` re-runs all of this whenever the format
 No code is needed.
 
 The AI (`AIRobotInput`) is hand-written steering: it gets behind the puck on the line to the goal,
-then charges. Difficulty sets its top speed, reaction delay and how far it lets the puck drift. In
+then charges. Difficulty sets its top speed, reaction delay, how far it lets the puck drift, and
+how often its no-delay keeper reflex fires (`reflexChance`: 0.5 / 0.8 / 1 per chance)
+and how fast it races back (`sprintFraction`: 0.7 / 0.9 / 0.9). In
 2x2 and 3x3, `MatchManager.AssignRoles` makes one robot per team the attacker and the others defenders. The
 human player switches robots with Tab or Shift.
 
@@ -132,6 +143,16 @@ In 2 Player split screen each view gets its own banner and countdown, inside tha
 part, and the scoreboard sits smaller on the split line. The top view's tool chip is in its
 top-left corner, so nothing but the scoreboard touches the split line.
 
+Each countdown shows a controls card under the number (one per view in 2P): the keys and what this
+robot's tool key does. It shows in every countdown of the first match of a run, then only until that
+player has used their tool once. `COMO JOGAR` (title and pause) explains the goal, the keys and every
+robot's tool in words. Quitting from pause or the online `MENU` asks "Sair da partida?" (`SIM` /
+`NÃO`, focus on `NÃO`, Esc is `NÃO`). The result screen lists the goals per period (`GameUI` reads
+them off the score when each period ends) and `TROCAR ROBÔS` opens robot select, whose button then
+starts the rematch (or the next tournament match after a win); it is hidden online. The online
+screen shows errors in Centelha (`NetSession.StatusIsError`), a `CANCELAR` button while creating,
+connecting or waiting, and the host's code or one LAN IP in large type.
+
 `OPÇÕES` (from the title and the pause menu) sets the master, music and effects volumes and the
 goal camera shake. `Settings` saves them with `PlayerPrefs` on every change and loads them before
 the first scene. Esc on `OPÇÕES` goes back (`MatchManager.PauseKeyTaken` keeps it from also
@@ -150,7 +171,9 @@ scales the music source and `Settings.Effects` scales the other three.
 |---|---|
 | `GameplayTest` | Puck stays on the rink, goals score |
 | `MatchTest` | Menu and setup screens, best of 3 with sudden death, 1 Player vs AI, 2x2 and 3x3 robot switching |
-| `RobotsTest` | Catalog covers every tool, loadouts change mass/size/stats, kicker, booster |
+| `PacingTest` | 2 s countdown after a goal, period break banners, the 90 s sudden death and its shots tiebreak, shots on goal, the online joiner's view of them |
+| `AIFairnessTest` | Reflex chance and sprint per difficulty; a shooting drill and a free-play sim against a Hard AI |
+| `RobotsTest` | Catalog covers every tool, loadouts change mass/size/stats, kicker, booster, team-coloured lights and deck marks |
 | `ArenaSizeTest` | Bigger rinks keep goals, pillars and markings at real size |
 | `PhysicsProbeTest` | Puck vs robot hull, goal posts, boards; fast robots don't pass through boards |
 | `ImpactSoundTest` | Puck hits and robot crashes make sounds |
@@ -160,4 +183,5 @@ scales the music source and `Settings.Effects` scales the other three.
 | `CameraArmTest` | Chase camera spring arm against the boards and robots, long robot switch cuts |
 | `UITest` | Menu axes and focus ring, title name, robot select tool lines, HUD tool chip and team order, online pause menu, leaving and drop reasons |
 | `ScreensTest` | 2P banners, countdowns and chips inside their own view and off the split line, saved settings, `OPÇÕES` back paths, the online overlay note and no switching under it |
+| `OnboardingTest` | Countdown controls card (1P, 2P per view, stops after the tool is used), `COMO JOGAR`, title captions and setup labels, online errors in PT-BR, busy state and `CANCELAR`, one shareable IP, result goals per period and `TROCAR ROBÔS` (1P, 2P, tournament, online host), the quit question, copy rules |
 | `InputBackendTest` | The legacy Input Manager is enabled (will change with the new Input System) |
