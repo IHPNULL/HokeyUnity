@@ -1291,7 +1291,7 @@ public class GameUI : MonoBehaviour
 
     void ShowBanner(string text, Color c)
     {
-        bool note = text == MatchManager.PuckOutText;
+        bool note = text == MatchManager.PuckOutText || text == MatchManager.PuckStuckText;
         LayoutViews();
         bannerColor = c; bannerUntil = Time.unscaledTime + BannerDuration(text);
         bannerKeep = text.StartsWith(MatchManager.PeriodsPrefix);

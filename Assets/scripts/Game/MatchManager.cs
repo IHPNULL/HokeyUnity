@@ -77,6 +77,18 @@ public class MatchManager : MonoBehaviour
     public float CountdownLength { get; private set; } = CountdownTime;
     public int Faceoffs { get; private set; }   // out-of-rink face-offs (tests)
     public const string PuckOutText = "DISCO FORA";
+    // The puck barely moved for PuckStuckTime of play (robots pinning it on the boards or in a
+    // corner): a face-off, like DISCO FORA. "Barely" = it stayed within PuckStuckRadius of where it
+    // stopped; a held puck that is carried around keeps moving. Not near a net: a scramble at the
+    // net or beside it is an attack (they often end in a goal), not a stall.
+    public const string PuckStuckText = "DISCO PRESO";
+    public const float PuckStuckRadius = 120f, NetAreaRadius = 450f;
+    public const float DefaultPuckStuckTime = 5f;
+    public static float PuckStuckTime = DefaultPuckStuckTime;   // tests may shorten it
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics() => PuckStuckTime = DefaultPuckStuckTime;   // Play Mode without a domain reload
+    public int StuckFaceoffs { get; private set; }   // tests
+    Vector3 stuckAt; float stuckFor;
 
     void Awake()
     {
@@ -167,6 +179,7 @@ public class MatchManager : MonoBehaviour
 
     void Kickoff(float countdown = CountdownTime)
     {
+        stuckFor = 0f;
         roster.ResetPositions(); ResetPuck();
         RobotMotor.Frozen = true;
         CountdownLength = countdown;
@@ -181,6 +194,20 @@ public class MatchManager : MonoBehaviour
         if (NetSession.IsClient || state != State.Playing) return;   // outside play the puck just goes back on the spot
         Faceoffs++;
         Banner?.Invoke(PuckOutText, Color.white);
+        Kickoff(FaceoffCountdownTime);
+    }
+
+    internal static bool NearNet(Vector3 p) => Vector3.Distance(p, Rink.BlueGoal) < NetAreaRadius || Vector3.Distance(p, Rink.RedGoal) < NetAreaRadius;
+
+    void TrackStuckPuck()
+    {
+        var p = puckGo.transform.position; p.y = 0f;
+        if (NearNet(p)) { stuckFor = 0f; return; }
+        if (stuckFor <= 0f || Vector3.Distance(p, stuckAt) > PuckStuckRadius) { stuckAt = p; stuckFor = Time.fixedDeltaTime; return; }
+        stuckFor += Time.fixedDeltaTime;
+        if (stuckFor < PuckStuckTime) return;
+        StuckFaceoffs++;
+        Banner?.Invoke(PuckStuckText, Color.white);
         Kickoff(FaceoffCountdownTime);
     }
 
@@ -212,7 +239,11 @@ public class MatchManager : MonoBehaviour
     {
         if (state != State.Playing && state != State.Countdown) return;
         roster.AssignRoles(0); roster.AssignRoles(1);
-        if (state == State.Playing && !NetSession.IsClient) TrackShots();
+        if (state == State.Playing && !NetSession.IsClient)
+        {
+            TrackShots();
+            if (!(puckGo.TryGetComponent(out global::Puck pk) && pk.InNet)) TrackStuckPuck();
+        }
     }
 
     // ---- shots on goal -----------------------------------------------------------------------

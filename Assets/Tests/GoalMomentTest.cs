@@ -242,6 +242,83 @@ public class GoalMomentTest
         Assert.Less(Flat(prb.position - Puck.originalPos), 1f);
     }
 
+    // ---- stuck puck ---------------------------------------------------------------------------
+    // A puck that barely moves for PuckStuckTime of play (pinned on the boards) gets a face-off.
+
+    [UnityTest]
+    public IEnumerator PuckThatStopsMovingGivesFaceoff()
+    {
+        yield return Load();
+        mm.StartMatch();
+        yield return WaitState("Playing", 5);
+        ParkRobots();   // nobody touches the puck: it sits still at centre ice
+        var prb = mm.Puck.GetComponent<Rigidbody>();
+        prb.linearVelocity = Vector3.zero;
+        float t = 0;
+        while (State == "Playing" && t < MatchManager.PuckStuckTime + 2f) { t += Time.deltaTime; yield return null; }
+        Debug.Log($"PROBE stuck puck: face-off after {t:F2} s");
+        Assert.AreEqual("Countdown", State, "a face-off");
+        Assert.GreaterOrEqual(t, MatchManager.PuckStuckTime - 0.1f, "not before the stuck time");
+        Assert.AreEqual(1, mm.StuckFaceoffs);
+        Assert.AreEqual(0, mm.Faceoffs, "not counted as DISCO FORA");
+        Assert.AreEqual(MatchManager.PuckStuckText, ui.BannerText, "DISCO PRESO note");
+        Assert.AreEqual(MatchManager.FaceoffCountdownTime, mm.CountdownLength, 1e-4f, "short countdown");
+        Assert.Less(Flat(prb.position - Puck.originalPos), 1f, "puck on the face-off spot");
+        mm.QuitToMenu();
+    }
+
+    [UnityTest]
+    public IEnumerator MovingPuckIsNotStuck()
+    {
+        yield return Load();
+        MatchManager.PuckStuckTime = 1f;
+        try
+        {
+            mm.StartMatch();
+            yield return WaitState("Playing", 5);
+            ParkRobots();
+            var prb = mm.Puck.GetComponent<Rigidbody>();
+            var start = prb.position;
+            // Nudged along every 0.5 s, more than the stuck radius each time: always "moving".
+            for (int i = 0; i < 6; i++)
+            {
+                prb.position = start + new Vector3((i % 2 == 0 ? 1f : -1f) * (MatchManager.PuckStuckRadius + 30f), 0f, 0f);
+                prb.linearVelocity = Vector3.zero;
+                yield return new WaitForSeconds(0.5f);
+                Assert.AreEqual("Playing", State, "no face-off while the puck moves (step " + i + ")");
+            }
+            Assert.AreEqual(0, mm.StuckFaceoffs);
+            // Then it stops: face-off after the (shortened) stuck time.
+            yield return new WaitForSeconds(1.5f);
+            Assert.AreEqual(1, mm.StuckFaceoffs, "stopped puck");
+            mm.QuitToMenu();
+        }
+        finally { MatchManager.PuckStuckTime = MatchManager.DefaultPuckStuckTime; }
+    }
+
+    // A scramble at a net (or beside it) is an attack, not a stall: no face-off there.
+    [UnityTest]
+    public IEnumerator PuckStillBesideANetIsNotStuck()
+    {
+        yield return Load();
+        MatchManager.PuckStuckTime = 1f;
+        try
+        {
+            mm.StartMatch();
+            yield return WaitState("Playing", 5);
+            ParkRobots();
+            var prb = mm.Puck.GetComponent<Rigidbody>();
+            var spot = Rink.BlueGoal + new Vector3(0f, prb.position.y, -320f);   // beside the net, by the end boards
+            Assert.IsTrue(MatchManager.NearNet(spot));
+            Assert.IsFalse(MatchManager.NearNet(Rink.Center));
+            for (int i = 0; i < 25; i++) { prb.position = spot; prb.linearVelocity = Vector3.zero; yield return new WaitForSeconds(0.1f); }
+            Assert.AreEqual("Playing", State, "no face-off at the net");
+            Assert.AreEqual(0, mm.StuckFaceoffs);
+            mm.QuitToMenu();
+        }
+        finally { MatchManager.PuckStuckTime = MatchManager.DefaultPuckStuckTime; }
+    }
+
     // ---- D4 -----------------------------------------------------------------------------------
 
     [UnityTest]

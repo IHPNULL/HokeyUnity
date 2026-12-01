@@ -19,7 +19,7 @@ public class PacingTest
     [TearDown]
     public void TearDown()
     {
-        Time.timeScale = 1f;
+        Time.timeScale = 1f; MatchManager.PuckStuckTime = MatchManager.DefaultPuckStuckTime;
         NetSession.TestOutbox = null;
         if (MatchManager.Instance && NetSession.IsClient) MatchManager.Instance.SetRemoteView(false);
         NetSession.SetTestRole(NetSession.Role.Offline, false);
@@ -143,10 +143,12 @@ public class PacingTest
         StillAll();
 
         // Nobody shoots: at 90 s the shots are level (1 x 1), so another round starts by itself.
+        // (The idle puck would get a DISCO PRESO face-off after 5 s; this test is about the clock.)
+        MatchManager.PuckStuckTime = 1e9f;
         float t = 0; Time.timeScale = 8f;
         float lowest = mm.clock;
         while (mm.state == MatchManager.State.Playing && t < 100f) { yield return null; t += Time.deltaTime; lowest = Mathf.Min(lowest, mm.clock); }
-        Time.timeScale = 1f;
+        Time.timeScale = 1f; MatchManager.PuckStuckTime = MatchManager.DefaultPuckStuckTime;
         Debug.Log($"PROBE sudden death round 1 ended after {t:F1}s of play: {mm.state}, banners {string.Join(" | ", banners)}");
         Assert.LessOrEqual(t, MatchManager.SuddenDeathTime + 0.5f, "sudden death ends by itself within 90 s");
         Assert.Less(lowest, 1f, "the clock ran down");
