@@ -115,6 +115,87 @@ public class CameraArmTest
         Assert.Less(Quaternion.Angle(cam.rotation, rig.RestRotation), 2f, "and at the chase angle");
     }
 
+    // I4: pinned at the boards the view used to look almost straight down. It still rises and tips
+    // toward the robot, but keeps the far side of the rink (the horizon of play) in view.
+    // With I_SHOT_DIR set: i_pinned_camera_before.png (sprint 3 tuning) and _after.png.
+    [UnityTest]
+    public IEnumerator PinnedCameraKeepsTheHorizon()
+    {
+        yield return Load(GameConfig.Format.OneVsOne);
+        var red = mm.TeamRobots(Team.Red)[0];
+        red.GetComponent<RobotMotor>().enabled = false; red.GetComponent<AIRobotInput>().enabled = false;
+        Place(red, Rink.W(1300, 100, red.transform.position.y), red.transform.rotation);
+        var prb = mm.Puck.GetComponent<Rigidbody>(); prb.position = Rink.W(1500, -60, prb.position.y); prb.linearVelocity = Vector3.zero;
+        var blue = mm.TeamRobots(Team.Blue)[0]; var rig = Rig(blue); var cam = rig.transform; var c = rig.GetComponent<Camera>();
+        var pad = new Pad(); blue.GetComponent<RobotMotor>().input = pad;
+        Vector3 probe = new Vector3(Rink.Center.x, 60f, Rink.Center.z);
+        Assert.IsTrue(Physics.Raycast(probe, Vector3.forward, out var wall, 5000f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore), "boards found");
+        Assert.IsTrue(Physics.Raycast(probe, Vector3.back, out var farWall, 5000f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore), "far boards found");
+        float wallZ = wall.point.z;
+        Place(blue, new Vector3(Rink.Center.x, blue.transform.position.y, wallZ - 450f), Facing(blue.transform.rotation, 180f));
+        yield return Wait(0.4f);
+        pad.drive = -1f;
+        yield return Wait(1.8f);
+        Assert.IsTrue(rig.ArmBlocked, "pinned at the boards");
+        Assert.Greater(rig.ArmIn, 0.9f, "fully pulled in");
+        // The far boards at ice level, straight ahead of the robot: the horizon of play.
+        Vector3 far = new Vector3(blue.transform.position.x, 0f, farWall.point.z);
+        float Pitch() => Vector3.Angle(Vector3.ProjectOnPlane(cam.forward, Vector3.up), cam.forward);
+
+        // Before: the sprint 3 tuning (high, steep, narrow), for the screenshot and the numbers.
+        float raise0 = RobotCameraRig.ArmRaise, aim0 = RobotCameraRig.ArmAimUp, fov0 = RobotCameraRig.ArmFov;
+        try
+        {
+            RobotCameraRig.ArmRaise = 2.2f; RobotCameraRig.ArmAimUp = 6f; RobotCameraRig.ArmFov = 40f;
+            yield return Wait(0.4f);
+            var (br, bc) = RobotInView(c, blue);
+            Debug.Log($"PROBE pinned camera before: pitch {Pitch():F0}, fov {c.fieldOfView:F0}, far boards at viewport y {c.WorldToViewportPoint(far).y:F2}, robot ({br.x:F2}, {br.y:F2}) covers {bc:P0}, camera {cam.position.y - blue.transform.position.y:F0} above the robot");
+            yield return Shot("i_pinned_camera_before", "I_SHOT_DIR");
+        }
+        finally { RobotCameraRig.ArmRaise = raise0; RobotCameraRig.ArmAimUp = aim0; RobotCameraRig.ArmFov = fov0; }
+        yield return Wait(0.4f);
+
+        float maxOver = cam.position.z - wallZ;
+        var vf = c.WorldToViewportPoint(far);
+        var (vr, cover) = RobotInView(c, blue);
+        float pitch = Pitch();
+        Debug.Log($"PROBE pinned camera after: pitch {pitch:F0}, fov {c.fieldOfView:F0}, far boards at viewport y {vf.y:F2}, robot ({vr.x:F2}, {vr.y:F2}) covers {cover:P0}, camera {cam.position.y - blue.transform.position.y:F0} above the robot, {maxOver:F0} past the glass");
+        yield return Shot("i_pinned_camera_after", "I_SHOT_DIR");
+        Assert.Less(pitch, 40f, "not top-down");
+        Assert.Greater(vf.z, 0f);
+        Assert.That(vf.y, Is.InRange(0.05f, 0.95f), "the far boards (the horizon of play) are in view");
+        Assert.That(vr.y, Is.InRange(0.15f, 0.7f), "the robot is still in view");
+        Assert.GreaterOrEqual(cover, 0.08f, "...and big enough");
+        Assert.Less(maxOver, 0f, "the camera stays on the rink side of the glass");
+        Assert.AreEqual(RobotCameraRig.ArmFov, c.fieldOfView, 0.5f, "pinned: the wide field of view");
+
+        // Out in open ice again: back to the view's own field of view.
+        pad.drive = 1f;
+        yield return Wait(0.6f);
+        pad.drive = 0f;
+        yield return Wait(1.6f);
+        Assert.IsFalse(rig.ArmBlocked);
+        Assert.AreEqual(rig.ViewFov, c.fieldOfView, 0.5f, "open ice: the chase view's field of view");
+        Assert.AreEqual(40f, rig.ViewFov, 1e-3f, "1 Player: the prefab's 40");
+    }
+
+    // The robot's bounds centre in viewport space, and the share of the view its bounds cover.
+    static (Vector3 vp, float cover) RobotInView(Camera c, GameObject robot)
+    {
+        var rends = robot.GetComponentsInChildren<Renderer>().Where(r => r.enabled && !(r is ParticleSystemRenderer) && !(r is TrailRenderer)).ToArray();
+        var bounds = rends[0].bounds; foreach (var r in rends) bounds.Encapsulate(r.bounds);
+        float x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+        for (int i = 0; i < 8; i++)
+        {
+            var corner = bounds.center + Vector3.Scale(bounds.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+            var q = c.WorldToViewportPoint(corner);
+            if (q.z <= 0f) continue;
+            x0 = Mathf.Min(x0, q.x); x1 = Mathf.Max(x1, q.x); y0 = Mathf.Min(y0, q.y); y1 = Mathf.Max(y1, q.y);
+        }
+        float cover = Mathf.Max(0, Mathf.Min(x1, 1) - Mathf.Max(x0, 0)) * Mathf.Max(0, Mathf.Min(y1, 1) - Mathf.Max(y0, 0));
+        return (c.WorldToViewportPoint(bounds.center), cover);
+    }
+
     // F5: another robot right where the chase camera would be (in a scrum, a robot knocked up
     // behind): the camera stays in front of it, not inside it.
     [UnityTest]
@@ -183,9 +264,9 @@ public class CameraArmTest
     }
 
     // Game cameras (with their rects) and the HUD into one PNG, as GoalMomentShotsTest does.
-    static IEnumerator Shot(string name)
+    static IEnumerator Shot(string name, string env = "CAMERA_SHOT_DIR")
     {
-        var dir = System.Environment.GetEnvironmentVariable("CAMERA_SHOT_DIR");
+        var dir = System.Environment.GetEnvironmentVariable(env);
         if (dir == null) yield break;
         const int w = 1600, h = 900;
         var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32) { antiAliasing = 4 };

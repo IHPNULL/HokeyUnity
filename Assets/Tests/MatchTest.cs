@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
@@ -14,6 +15,16 @@ public class MatchTest
 
     MatchManager mm;
     string State => mm.state.ToString();
+    GameUI ui => mm.GetComponent<GameUI>();
+
+    [TearDown]
+    public void TearDown()
+    {
+        NetSession.TestOutbox = null;
+        if (MatchManager.Instance && NetSession.IsClient) MatchManager.Instance.SetRemoteView(false);
+        NetSession.SetTestRole(NetSession.Role.Offline, false);
+        RobotMotor.Frozen = false; Time.timeScale = 1f;
+    }
 
     static int RedGoals => MatchManager.Instance.GoalsRed;
     static int BlueGoals => MatchManager.Instance.GoalsBlue;
@@ -159,7 +170,7 @@ public class MatchTest
             yield return null;
         }
         Time.timeScale = 1f;
-        Debug.Log($"AI {diff} {spot} arena{arena}: scored={RedGoals} after {t:F1}s, x {minX:F0}..{maxX:F0} z {minZ:F0}..{maxZ:F0}, blue goals {BlueGoals}" + (RedGoals == 0 || BlueGoals > 0 ? trace.ToString() : ""));
+        Debug.Log($"AI {diff} {spot} arena{arena}: scored={RedGoals} after {t:F1}s, stuck face-offs {mm.StuckFaceoffs}, x {minX:F0}..{maxX:F0} z {minZ:F0}..{maxZ:F0}, blue goals {BlueGoals}" + (RedGoals == 0 || BlueGoals > 0 ? trace.ToString() : ""));
         // A puck rebounding off the far post or boards can occasionally beat the AI back to its own net.
         Assert.LessOrEqual(BlueGoals, 1, "AI own goals");   // a missed shot can rebound the length of the rink once in a while (the test player is idle)
         Assert.Greater(RedGoals, 0, $"AI did not score within {limit:F0} s");
@@ -205,7 +216,7 @@ public class MatchTest
             yield return null;
         }
         Time.timeScale = 1f;
-        Debug.Log($"3x3: red {RedGoals} blue {BlueGoals} after {t:F1}s, x {minX:F0}..{maxX:F0} z {minZ:F0}..{maxZ:F0} puck{path}");
+        Debug.Log($"3x3: red {RedGoals} blue {BlueGoals} after {t:F1}s, stuck face-offs {mm.StuckFaceoffs}, x {minX:F0}..{maxX:F0} z {minZ:F0}..{maxZ:F0} puck{path}");
         Assert.Greater(RedGoals + BlueGoals, 0, "no goal in 120 s of 3x3");
         Assert.Greater(minX, W(-400, 0).x - 230f); Assert.Less(maxX, W(1656, 0).x + 230f); Assert.Greater(minZ, W(0, -180).z); Assert.Less(maxZ, W(0, 980).z);   // rink incl. the nets
 
@@ -556,4 +567,225 @@ public class MatchTest
         Assert.AreNotEqual("Result", State, "after the guard the button works");
         mm.QuitToMenu();
     }
+
+    // ---- Sprint 5 track I ----------------------------------------------------------------------
+    // With I_SHOT_DIR set, these save i_*.png there.
+
+    static float Heading(Quaternion r) { var f = r * Vector3.down; return Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg; }   // nose = -up
+    static Quaternion Facing(Quaternion r, float h) => Quaternion.AngleAxis(h - Heading(r), Vector3.up) * r;
+    static void Place(GameObject g, Vector3 pos, Quaternion rot)
+    {
+        var rb = g.GetComponent<Rigidbody>();
+        if (!rb.isKinematic) { rb.linearVelocity = Vector3.zero; rb.angularVelocity = Vector3.zero; }
+        rb.position = pos; rb.rotation = rot; g.transform.SetPositionAndRotation(pos, rot);
+    }
+    void StillAll()
+    {
+        foreach (var t in new[] { Team.Red, Team.Blue })
+            foreach (var r in mm.TeamRobots(t))
+            {
+                r.GetComponent<RobotMotor>().enabled = false;
+                if (r.TryGetComponent(out AIRobotInput a)) a.enabled = false;
+                var rb = r.GetComponent<Rigidbody>(); if (!rb.isKinematic) { rb.linearVelocity = Vector3.zero; rb.angularVelocity = Vector3.zero; }
+            }
+    }
+    static float Flat(Vector3 d) => new Vector2(d.x, d.z).magnitude;
+
+    // Slide a robot along `dir` (flat) until its hull is `gap` from the puck's centre.
+    static IEnumerator NoseOnPuck(GameObject robot, Rigidbody prb, Vector3 dir, float gap)
+    {
+        float h = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
+        var rot = Facing(robot.transform.rotation, h);
+        Vector3 start = prb.position - dir * 400f; start.y = robot.transform.position.y;
+        Place(robot, start, rot);
+        yield return new WaitForFixedUpdate();
+        var cols = robot.GetComponentsInChildren<Collider>().Where(c => !c.isTrigger && c.enabled).ToArray();
+        float d = cols.Min(c => Flat(c.ClosestPoint(prb.position) - prb.position));
+        Place(robot, robot.transform.position + dir * (d - gap), rot);
+        yield return new WaitForFixedUpdate();
+    }
+
+    // I1: a puck pinned on the boards by a robot for StuckTime of play: DISCO PRESO, robots back
+    // on their spots, the 2 s countdown. Online the joiner gets the banner and the countdown length
+    // through the existing Ev.Banner / Ev.Faceoff events.
+    [UnityTest]
+    public IEnumerator FrozenPuckOnTheBoardsFacesOff([Values(false, true)] bool online)
+    {
+        yield return Load();
+        GameConfig.players = online ? GameConfig.Players.One : GameConfig.Players.Two; GameConfig.kind = GameConfig.Kind.QuickMatch;
+        GameConfig.goalsPerPeriod = 5; GameConfig.minutesPerPeriod = 5; GameConfig.arena = 0;
+        var outbox = new List<(string msg, byte[] bytes)>();
+        if (online) { NetSession.TestOutbox = (m, b) => outbox.Add((m, b)); NetSession.SetTestRole(NetSession.Role.Host, true); }
+        mm.StartMatch();
+        var red = Robots(Team.Red)[0]; var blue = Robots(Team.Blue)[0];
+        Vector3 redSpot = red.transform.position, blueSpot = blue.transform.position;
+        yield return WaitState("Playing", 5);
+        StillAll();
+        Place(red, W(200, 120, red.transform.position.y), red.transform.rotation);   // out of the way
+
+        // The puck against the +z side boards, blue's nose on it.
+        var prb = mm.Puck.GetComponent<Rigidbody>();
+        Vector3 probe = new Vector3(Rink.Center.x + 250f, 60f, Rink.Center.z);
+        Assert.IsTrue(Physics.Raycast(probe, Vector3.forward, out var wall, 5000f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore), "boards found");
+        Vector3 pinned = new Vector3(probe.x, prb.position.y, wall.point.z - 45f);
+        prb.position = pinned; prb.linearVelocity = Vector3.zero;
+        yield return NoseOnPuck(blue, prb, Vector3.forward, 40f);
+        outbox.Clear();
+
+        int outs = mm.Faceoffs;
+        float s0 = mm.StuckFor;   // the clock already ran while blue was put on the puck
+        float t0 = Time.time, real = 0, maxStuck = 0f; bool shot = false;
+        while (State == "Playing" && Time.time - t0 < MatchManager.StuckTime + 2f && real < 30f)
+        {
+            real += Time.unscaledDeltaTime;
+            maxStuck = Mathf.Max(maxStuck, mm.StuckFor);
+            float t = Time.time - t0;
+            if (!shot && t > 0.5f) { shot = true; yield return TestShots.Shot("I_SHOT_DIR", "i_pinned_puck" + (online ? "_online" : "")); }
+            yield return null;
+        }
+        float took = Time.time - t0;
+        Debug.Log($"PROBE frozen puck: clock at {s0:F2} s when pinned, face-off after {took:F2} s more of play, stuck clock reached {maxStuck:F2}");
+        Assert.AreEqual("Countdown", State, "a frozen puck gives a face-off");
+        Assert.GreaterOrEqual(s0 + took, MatchManager.StuckTime - 0.05f, "only after StuckTime of a stuck puck");
+        Assert.LessOrEqual(s0 + took, MatchManager.StuckTime + 0.2f, "...and right then");
+        Assert.Greater(maxStuck, MatchManager.StuckTime - 0.2f, "the stuck clock ran up to StuckTime");
+        Assert.AreEqual(1, mm.StuckFaceoffs);
+        Assert.AreEqual(outs, mm.Faceoffs, "not counted as a DISCO FORA");
+        Assert.AreEqual(MatchManager.PuckStuckText, ui.BannerText, "DISCO PRESO banner");
+        for (int i = 0; i < ui.ViewCount; i++) Assert.AreEqual(MatchManager.PuckStuckText, ui.BannerTextIn(i), "banner in view " + i);
+        Assert.AreEqual(MatchManager.FaceoffCountdownTime, mm.CountdownLength, 1e-4f, "2 s countdown");
+        Assert.Less(Vector3.Distance(blue.transform.position, blueSpot), 5f, "blue back on its spot");
+        Assert.Less(Vector3.Distance(red.transform.position, redSpot), 5f, "red back on its spot");
+        Assert.Less(Flat(prb.position - Puck.originalPos), 1f, "puck on the face-off spot");
+        Assert.AreEqual(0f, mm.StuckFor, "the stuck clock starts over");
+        yield return new WaitForSeconds(0.3f);
+        yield return TestShots.Shot("I_SHOT_DIR", "i_disco_preso" + (online ? "_online" : ""));
+
+        if (online)
+        {
+            // The joiner: the host's banner and face-off events arrive.
+            var evs = outbox.Where(o => o.msg == "hk.ev").Select(o => o.bytes).ToList();
+            Assert.AreEqual(1, evs.Count(b => NetSession.EventType(b) == NetSession.Ev.Banner), "the banner is sent");
+            Assert.AreEqual(1, evs.Count(b => NetSession.EventType(b) == NetSession.Ev.Faceoff), "the face-off is sent");
+            NetSession.SetTestRole(NetSession.Role.Client, true);
+            mm.SetRemoteView(true);
+            mm.RaiseBanner("TESTE", Color.white); mm.NetCountdown(MatchManager.CountdownTime);
+            Assert.AreEqual("TESTE", ui.BannerText);
+            foreach (var b in evs) NetSession.DispatchEvent(b);
+            Assert.AreEqual(MatchManager.PuckStuckText, ui.BannerText, "the joiner sees DISCO PRESO");
+            Assert.AreEqual(MatchManager.FaceoffCountdownTime, mm.CountdownLength, 1e-4f, "the joiner counts 2 s");
+            mm.SetRemoteView(false); NetSession.SetTestRole(NetSession.Role.Offline, false);
+        }
+        else
+        {
+            yield return WaitState("Playing", 3f);
+            Assert.Less(mm.StuckFor, 0.1f);
+        }
+        mm.QuitToMenu();
+    }
+
+    // I1: a puck lying alone on open ice isn't stuck (somebody is on the way), and the stuck clock
+    // doesn't run in a goal pause or a countdown.
+    [UnityTest]
+    public IEnumerator LonePuckAndGoalPauseAreNotStuck()
+    {
+        yield return Load();
+        GameConfig.players = GameConfig.Players.Two; GameConfig.kind = GameConfig.Kind.QuickMatch;
+        GameConfig.goalsPerPeriod = 5; GameConfig.minutesPerPeriod = 5; GameConfig.arena = 0;
+        mm.StartMatch();
+        yield return WaitState("Playing", 5);
+        StillAll();
+        Time.timeScale = 2f;
+        float t = 0; while (t < MatchManager.StuckTime + 1.5f) { t += Time.deltaTime; yield return null; }
+        Time.timeScale = 1f;
+        Assert.AreEqual("Playing", State, "a lone puck at rest doesn't face off");
+        Assert.AreEqual(0, mm.StuckFaceoffs);
+        Assert.AreEqual(0f, mm.StuckFor, "no robot on it: the clock doesn't run");
+
+        // A robot on it: the clock runs...
+        var prb = mm.Puck.GetComponent<Rigidbody>();
+        yield return NoseOnPuck(Robots(Team.Blue)[0], prb, Vector3.right, 40f);
+        t = 0; while (t < 1f) { t += Time.deltaTime; yield return null; }
+        Assert.Greater(mm.StuckFor, 0.5f, "a robot on a still puck: the clock runs");
+        // ...but a goal stops it, and nothing counts through the goal pause and the countdown.
+        Blue(); yield return null;
+        Assert.AreEqual("GoalPause", State);
+        t = 0;
+        while (State != "Playing" && t < 20f) { t += Time.deltaTime; Assert.AreEqual(0, mm.StuckFaceoffs); yield return null; }
+        Assert.AreEqual("Playing", State);
+        Assert.Less(mm.StuckFor, 0.1f, "the kickoff started the clock over");
+        Assert.AreEqual(0, mm.StuckFaceoffs);
+        mm.QuitToMenu();
+    }
+
+    // I3: 2 Players splits the screen into wide, short halves: the chase view opens up so a puck
+    // 8 m ahead of the robot is in view. 1 Player keeps the prefab's field of view.
+    [UnityTest]
+    public IEnumerator SplitScreenSeesThePuckAhead()
+    {
+        yield return Load();
+        GameConfig.players = GameConfig.Players.One; GameConfig.kind = GameConfig.Kind.QuickMatch;
+        GameConfig.goalsPerPeriod = 5; GameConfig.minutesPerPeriod = 5; GameConfig.arena = 0;
+        var blueCam = Robots(Team.Blue)[0].GetComponentInChildren<Camera>(true);
+        float prefabFov = blueCam.GetComponent<RobotCameraRig>().PrefabFov;
+        Assert.AreEqual(40f, prefabFov, 1e-3f, "the robot prefab's chase camera");
+        mm.StartMatch();
+        yield return WaitState("Playing", 5);
+        Assert.AreEqual(prefabFov, blueCam.fieldOfView, 1e-3f, "1P: the prefab's field of view");
+        PuckAhead(Team.Blue, 800f);
+        yield return Settle();
+        Vector3 vp1 = Viewport(blueCam);
+        mm.QuitToMenu();
+
+        GameConfig.players = GameConfig.Players.Two;
+        mm.StartMatch();
+        yield return WaitState("Playing", 5);
+        foreach (var team in new[] { Team.Blue, Team.Red })
+        {
+            var cam = Robots(team)[0].GetComponentInChildren<Camera>(true);
+            Assert.IsTrue(cam.isActiveAndEnabled);
+            Assert.Greater(cam.aspect, 2.5f, "2P: a wide, short view");
+            Assert.AreEqual(MatchCameras.SplitFov, cam.fieldOfView, 1e-3f, "2P: the wider field of view");
+            PuckAhead(team, 800f);
+            yield return Settle();
+            Vector3 vp = Viewport(cam);
+            cam.fieldOfView = prefabFov; Vector3 before = Viewport(cam);
+            if (team == Team.Blue) yield return TestShots.Shot("I_SHOT_DIR", "i_2p_fov_before");
+            cam.fieldOfView = MatchCameras.SplitFov;
+            if (team == Team.Blue) yield return TestShots.Shot("I_SHOT_DIR", "i_2p_fov_after");
+            var planes = GeometryUtility.CalculateFrustumPlanes(cam);
+            var b = mm.Puck.GetComponent<Collider>().bounds;
+            Debug.Log($"PROBE 2P fov {team}: puck 8 m ahead at viewport ({vp.x:F2}, {vp.y:F2}, z {vp.z:F0}) with {cam.fieldOfView:F0} deg, ({before.x:F2}, {before.y:F2}) with {prefabFov:F0}; 1P ({vp1.x:F2}, {vp1.y:F2}); aspect {cam.aspect:F2}");
+            Assert.IsTrue(GeometryUtility.TestPlanesAABB(planes, b), "the puck 8 m ahead is inside the view frustum (" + team + ")");
+            Assert.That(vp.y, Is.InRange(0.05f, 0.95f), "and not on the edge (y)");
+            Assert.That(vp.x, Is.InRange(0.05f, 0.95f), "and not on the edge (x)");
+        }
+        mm.QuitToMenu();
+        GameConfig.players = GameConfig.Players.One;
+        mm.StartMatch();
+        yield return WaitState("Playing", 5);
+        Assert.AreEqual(prefabFov, blueCam.fieldOfView, 1e-3f, "back to 1P: the prefab's field of view again");
+        mm.QuitToMenu();
+    }
+
+    // The team's driven robot in open ice facing the other net, the puck `ahead` units in front of its nose.
+    void PuckAhead(Team team, float ahead)
+    {
+        RobotMotor.Frozen = true;
+        StillAll();
+        var r = Robots(team)[mm.HumanIndex(team)];
+        var other = Robots(team == Team.Blue ? Team.Red : Team.Blue)[0];
+        float h = team == Team.Blue ? 90f : -90f;   // blue attacks +x
+        var rot = Facing(r.transform.rotation, h);
+        Vector3 at = W(team == Team.Blue ? 100 : 1170, 400, 0); at.y = r.transform.position.y;
+        Place(r, at, rot);
+        var op = W(634, 860, 0); op.y = other.transform.position.y;
+        Place(other, op, other.transform.rotation);
+        Vector3 nose = Quaternion.Euler(0, h, 0) * Vector3.forward;
+        var prb = mm.Puck.GetComponent<Rigidbody>();
+        Vector3 p = at + nose * ahead; p.y = prb.position.y;
+        prb.position = p; prb.linearVelocity = Vector3.zero; mm.Puck.transform.position = p;
+    }
+    static IEnumerator Settle() { float t = 0; while (t < 0.6f) { t += Time.deltaTime; yield return null; } }
+    Vector3 Viewport(Camera cam) => cam.WorldToViewportPoint(mm.Puck.transform.position);
 }
