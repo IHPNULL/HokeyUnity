@@ -23,6 +23,14 @@ public class RobotTools : MonoBehaviour
 
     const float BoostTime = 0.7f, BoostCooldown = 3f, KickCooldown = 1f, KickMissCooldown = 0.4f, ClawCooldown = 0.6f;
 
+    // Online joiner: the tools don't run here (the host's do); each snapshot sets the state the
+    // HUD chip reads (Cooldown, Holding), so the chip works the same as on the host.
+    public void SetNetState(float cooldown, bool holding)
+    {
+        readyAt = Time.time + Mathf.Max(0f, cooldown);
+        Holding = holding;
+    }
+
     public void Setup(RobotSpec s)
     {
         spec = s; readyAt = 0; Holding = false; lastAction = false;
@@ -71,7 +79,7 @@ public class RobotTools : MonoBehaviour
                 kickAnimUntil = Time.time + 0.12f; Uses++;
                 // A miss only costs a short cooldown, and the dry clack says the kick happened.
                 if (p && InPocket(p.position, 1.25f)) { readyAt = Time.time + KickCooldown; Shoot(p, 1900f); }
-                else { readyAt = Time.time + KickMissCooldown; GameSfxHook.Whiff?.Invoke(body.position); }
+                else { readyAt = Time.time + KickMissCooldown; GameSfxHook.From = gameObject; GameSfxHook.Whiff?.Invoke(body.position); GameSfxHook.From = null; }
                 break;
             case RobotTool.Claw:
                 if (Holding && p) { Shoot(p, 1300f); Holding = false; releasedAt = Time.time; readyAt = Time.time + ClawCooldown; Uses++; }
@@ -112,7 +120,7 @@ public class RobotTools : MonoBehaviour
         float spin = Mathf.Abs(mover.Vertical) * mostradado.rotaao * mover.turnMul;   // deg per 50 Hz step
         bool slip = (pv - rv).magnitude > 1100f || spin > 7.5f || rv.magnitude < 120f;
         if (!inside || slip) { Holding = false; return; }
-        if (!Holding && Time.time - heldAt > 0.4f) { Grabs++; GameSfxHook.Grab?.Invoke(p.position); }   // a fresh catch, not a flicker
+        if (!Holding && Time.time - heldAt > 0.4f) { Grabs++; GameSfxHook.From = gameObject; GameSfxHook.Grab?.Invoke(p.position); GameSfxHook.From = null; }   // a fresh catch, not a flicker
         Holding = true; heldAt = Time.time;
         // Pull the puck to the cradle spot (just ahead of the body front) and carry it.
         Vector3 spot = Local(0f, CradleY); spot.y = p.position.y;
@@ -134,4 +142,5 @@ public class RobotTools : MonoBehaviour
 }
 
 // Optional sound hook (GameSfx sets it) so the tool code doesn't depend on the audio code.
-public static class GameSfxHook { public static System.Action<Vector3> Kick, Whiff, Grab; }
+// From: the robot whose tool fired the sound (set just before Whiff / Grab are invoked).
+public static class GameSfxHook { public static System.Action<Vector3> Kick, Whiff, Grab; public static GameObject From; }

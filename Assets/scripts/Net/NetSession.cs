@@ -40,10 +40,22 @@ public class NetSession : MonoBehaviour
 
     NetworkManager nm; UnityTransport transport;
     ulong peer;
-    int fixedCount; byte switchCount, lastSwitch;
+    int fixedCount; byte switchSeq;
     bool clientInMatch;
 
-    const string MsgConfig = "hk.cfg", MsgPick = "hk.pick", MsgInput = "hk.in", MsgSnap = "hk.snap", MsgEvent = "hk.ev";
+    const string MsgConfig = "hk.cfg", MsgPick = "hk.pick", MsgInput = "hk.in", MsgSnap = "hk.snap", MsgEvent = "hk.ev", MsgSwitch = "hk.sw";
+
+    // Tests: host and joiner can't both run in one process, so a test sets a role by hand and
+    // catches what would go out (message name + bytes) here instead of the network.
+    public static Action<string, byte[]> TestOutbox;
+    public static void SetTestRole(Role r, bool peerConnected) { role = r; PeerConnected = peerConnected; }
+
+    void Send(string msg, ulong to, FastBufferWriter w, NetworkDelivery d)
+    {
+        if (TestOutbox != null) { TestOutbox(msg, w.ToArray()); return; }
+        if (nm == null || !nm.IsListening) return;
+        nm.CustomMessagingManager.SendNamedMessage(msg, to, w, d);
+    }
 
     void Awake() { Instance = this; }
     void OnDestroy()
@@ -175,6 +187,7 @@ public class NetSession : MonoBehaviour
         cm.RegisterNamedMessageHandler(MsgInput, OnInput);
         cm.RegisterNamedMessageHandler(MsgSnap, OnSnapshot);
         cm.RegisterNamedMessageHandler(MsgEvent, OnEvent);
+        cm.RegisterNamedMessageHandler(MsgSwitch, OnSwitch);
     }
 
     void OnConnected(ulong id)
@@ -224,7 +237,10 @@ public class NetSession : MonoBehaviour
 
     void Update()
     {
-        if (IsClient && clientInMatch && (Input.GetKeyDown(KeyCode.Tab) || Input.GetKeyDown(KeyCode.LeftShift) || Input.GetKeyDown(KeyCode.RightShift))) switchCount++;
+        // The joiner's robot switch: a request the host checks and applies (no local prediction;
+        // human[] comes back in the snapshots). Not while the online menu overlay is open.
+        var mm = MatchManager.Instance;
+        if (IsClient && clientInMatch && !(mm && mm.OverlayOpen) && (Input.GetKeyDown(KeyCode.Tab) || Input.GetKeyDown(KeyCode.LeftShift) || Input.GetKeyDown(KeyCode.RightShift))) RequestSwitch();
     }
 
     // ---- messages: host -> client -------------------------------------------------------------
@@ -243,7 +259,7 @@ public class NetSession : MonoBehaviour
         w.WriteValueSafe(GameConfig.speed); w.WriteValueSafe(GameConfig.rotation);
         for (int i = 0; i < 3; i++) w.WriteValueSafe(GameConfig.blueRobots[i]);
         for (int i = 0; i < 3; i++) w.WriteValueSafe(GameConfig.redRobots[i]);
-        nm.CustomMessagingManager.SendNamedMessage(MsgConfig, peer, w, NetworkDelivery.ReliableSequenced);
+        Send(MsgConfig, peer, w, NetworkDelivery.ReliableSequenced);
     }
 
     void OnConfig(ulong sender, FastBufferReader r)
@@ -269,13 +285,34 @@ public class NetSession : MonoBehaviour
         Changed?.Invoke();
     }
 
-    public struct RobotState { public bool active; public Vector3 pos; public Quaternion rot; public bool boost; }
+    // cooldown: seconds left on the tool; holding: the claw has the puck; impactYaw: the impact
+    // spin in the robot's heading (moverp1.ImpactYaw), which the joiner's camera leaves out.
+    public struct RobotState { public bool active; public Vector3 pos; public Quaternion rot; public bool boost; public float cooldown; public bool holding; public float impactYaw; }
+
+    // Snapshot layout version 2: the version 1 fields, unchanged and in the same order, then a
+    // trailer of 4 bytes per robot (tool cooldown, flags, impact yaw). v1 was 226 bytes, v2 is 250.
+    public const int SnapshotVersion = 2;
+    public const float CooldownStep = 0.02f;   // the cooldown travels as a byte: 0 - 5.1 s in 20 ms steps
 
     void SendSnapshot(MatchManager mm)
     {
         using var w = new FastBufferWriter(1024, Allocator.Temp);
         WriteSnapshot(w, mm);
-        nm.CustomMessagingManager.SendNamedMessage(MsgSnap, peer, w, NetworkDelivery.UnreliableSequenced);
+        Send(MsgSnap, peer, w, NetworkDelivery.UnreliableSequenced);
+    }
+
+    // Tests: a snapshot as bytes, and bytes applied as the joiner applies them.
+    public static byte[] SnapshotBytes(MatchManager mm)
+    {
+        using var w = new FastBufferWriter(1024, Allocator.Temp);
+        WriteSnapshot(w, mm);
+        return w.ToArray();
+    }
+
+    public static void ApplySnapshot(byte[] bytes, MatchManager mm)
+    {
+        using var r = new FastBufferReader(bytes, Allocator.Temp);
+        ReadSnapshot(r, mm);
     }
 
     // Public for tests: snapshot round trip without a network.
@@ -294,6 +331,16 @@ public class NetSession : MonoBehaviour
             }
         var p = mm.Puck.GetComponent<Rigidbody>();
         w.WriteValueSafe(p.position); w.WriteValueSafe(p.rotation);
+        // v2 trailer, per robot: tool cooldown (byte, CooldownStep units), flags (bit 0: the claw
+        // holds the puck), impact yaw (short, centidegrees).
+        for (int t = 0; t < 2; t++)
+            foreach (var r in mm.TeamRobots((MatchManager.Team)t))
+            {
+                var tl = r.GetComponent<RobotTools>(); var m = r.GetComponent<moverp1>();
+                w.WriteValueSafe((byte)Mathf.Clamp(Mathf.CeilToInt((tl ? tl.Cooldown : 0f) / CooldownStep), 0, 255));
+                w.WriteValueSafe((byte)(tl && tl.Holding ? 1 : 0));
+                w.WriteValueSafe((short)Mathf.Clamp(Mathf.RoundToInt((m ? m.ImpactYaw : 0f) * 100f), short.MinValue, short.MaxValue));
+            }
     }
 
     public static void ReadSnapshot(FastBufferReader r, MatchManager mm)
@@ -308,6 +355,11 @@ public class NetSession : MonoBehaviour
             r.ReadValueSafe(out robots[i].active); r.ReadValueSafe(out robots[i].pos); r.ReadValueSafe(out robots[i].rot); r.ReadValueSafe(out robots[i].boost);
         }
         r.ReadValueSafe(out Vector3 puckPos); r.ReadValueSafe(out Quaternion puckRot);
+        for (int i = 0; i < 6; i++)
+        {
+            r.ReadValueSafe(out byte cd); r.ReadValueSafe(out byte flags); r.ReadValueSafe(out short iy);
+            robots[i].cooldown = cd * CooldownStep; robots[i].holding = (flags & 1) != 0; robots[i].impactYaw = iy / 100f;
+        }
         mm.NetApply((MatchManager.State)state, stateTime, clock, period, pr, pb, gr, gb, sudden,
             winner < 0 ? (MatchManager.Team?)null : (MatchManager.Team)winner, hr, hb, robots, puckPos, puckRot);
     }
@@ -322,19 +374,35 @@ public class NetSession : MonoBehaviour
 
     // Banners and sounds the joiner should hear.
     // Goal: a = scoring team (confetti and frame blink). Faceoff: v = countdown seconds.
-    public enum Ev : byte { Banner, Horn, Buzzer, Beep, Go, Kick, Impact, Goal, Faceoff }
+    // Whiff: a kick that missed, sent only when the joiner drives that robot (the host doesn't play
+    // it). Grab: the claw caught the puck (both play it). New values only ever go at the end.
+    public enum Ev : byte { Banner, Horn, Buzzer, Beep, Go, Kick, Impact, Goal, Faceoff, Whiff, Grab }
 
     public static void SendEvent(Ev e, string text = "", Color color = default, byte a = 0, float v = 0, Vector3 pos = default)
     {
         var s = Instance; if (!IsHost || s == null || !PeerConnected) return;
         using var w = new FastBufferWriter(256, Allocator.Temp);
         w.WriteValueSafe((byte)e); w.WriteValueSafe(text ?? ""); w.WriteValueSafe(color); w.WriteValueSafe(a); w.WriteValueSafe(v); w.WriteValueSafe(pos);
-        s.nm.CustomMessagingManager.SendNamedMessage(MsgEvent, s.peer, w, e == Ev.Impact || e == Ev.Kick ? NetworkDelivery.Unreliable : NetworkDelivery.Reliable);
+        bool loose = e == Ev.Impact || e == Ev.Kick || e == Ev.Whiff || e == Ev.Grab;   // sounds: a lost one is fine, a late one is useless
+        s.Send(MsgEvent, s.peer, w, loose ? NetworkDelivery.Unreliable : NetworkDelivery.Reliable);
     }
 
     void OnEvent(ulong sender, FastBufferReader r)
     {
         if (!IsClient) return;
+        DispatchEvent(r);
+    }
+
+    // Tests: an event's bytes played as the joiner plays them.
+    public static Ev EventType(byte[] bytes) => (Ev)bytes[0];
+    public static void DispatchEvent(byte[] bytes)
+    {
+        using var r = new FastBufferReader(bytes, Allocator.Temp);
+        DispatchEvent(r);
+    }
+
+    static void DispatchEvent(FastBufferReader r)
+    {
         r.ReadValueSafe(out byte e); r.ReadValueSafe(out string text); r.ReadValueSafe(out Color color); r.ReadValueSafe(out byte a); r.ReadValueSafe(out float v); r.ReadValueSafe(out Vector3 pos);
         switch ((Ev)e)
         {
@@ -344,6 +412,8 @@ public class NetSession : MonoBehaviour
             case Ev.Beep: GameSfx.Beep(); break;
             case Ev.Go: GameSfx.Go(); break;
             case Ev.Kick: GameSfx.Kick(pos); break;
+            case Ev.Whiff: GameSfx.PlayWhiff(); break;
+            case Ev.Grab: GameSfx.PlayGrab(); break;
             case Ev.Goal: if (MatchManager.Instance) MatchManager.Instance.PlayGoalFx((MatchManager.Team)a); break;
             case Ev.Faceoff: if (MatchManager.Instance) MatchManager.Instance.NetCountdown(v); break;
             case Ev.Impact:
@@ -360,7 +430,7 @@ public class NetSession : MonoBehaviour
         if (!IsClient || !PeerConnected) return;
         using var w = new FastBufferWriter(256, Allocator.Temp);
         for (int i = 0; i < 3; i++) w.WriteValueSafe(GameConfig.redRobots[i]);
-        nm.CustomMessagingManager.SendNamedMessage(MsgPick, NetworkManager.ServerClientId, w, NetworkDelivery.ReliableSequenced);
+        Send(MsgPick, NetworkManager.ServerClientId, w, NetworkDelivery.ReliableSequenced);
     }
 
     void OnPick(ulong sender, FastBufferReader r)
@@ -380,8 +450,46 @@ public class NetSession : MonoBehaviour
         if (KeyboardRobotInput.MenuHasKeys) { drive = turn = 0f; action = false; }   // the menu is open
         if (TestInput != null) { var ti = TestInput(); drive = ti.x; turn = ti.y; }
         using var w = new FastBufferWriter(32, Allocator.Temp);
-        w.WriteValueSafe(drive); w.WriteValueSafe(turn); w.WriteValueSafe(action); w.WriteValueSafe(switchCount);
-        nm.CustomMessagingManager.SendNamedMessage(MsgInput, NetworkManager.ServerClientId, w, NetworkDelivery.UnreliableSequenced);
+        w.WriteValueSafe(drive); w.WriteValueSafe(turn); w.WriteValueSafe(action);
+        Send(MsgInput, NetworkManager.ServerClientId, w, NetworkDelivery.UnreliableSequenced);
+    }
+
+    // Joiner: ask the host for the teammate nearest the puck. Reliable, so a press is never lost;
+    // the joiner doesn't predict it, human[] comes back in the snapshots.
+    public void RequestSwitch()
+    {
+        if (!IsClient || !PeerConnected) return;
+        using var w = new FastBufferWriter(8, Allocator.Temp);
+        w.WriteValueSafe(++switchSeq);
+        Send(MsgSwitch, NetworkManager.ServerClientId, w, NetworkDelivery.ReliableSequenced);
+    }
+
+    void OnSwitch(ulong sender, FastBufferReader r)
+    {
+        if (!IsHost || sender != peer) return;
+        r.ReadValueSafe(out byte _);
+        HostSwitch(MatchManager.Instance);
+    }
+
+    // Tests: a switch request's bytes as the host receives them.
+    public static bool HandleSwitchRequest(byte[] bytes)
+    {
+        if (!IsHost) return false;
+        using var r = new FastBufferReader(bytes, Allocator.Temp);
+        r.ReadValueSafe(out byte _);
+        return HostSwitch(MatchManager.Instance);
+    }
+
+    // Host: apply the joiner's request if it is valid now. The joiner's team is red; only in play
+    // (Countdown / Playing, like the local keys), and SwitchRobot itself needs 2x2 or 3x3 and a
+    // robot the joiner drives. Returns whether the joiner's robot changed.
+    public static bool HostSwitch(MatchManager mm)
+    {
+        if (!IsHost || mm == null) return false;
+        if (mm.state != MatchManager.State.Playing && mm.state != MatchManager.State.Countdown) return false;
+        int before = mm.HumanIndex(MatchManager.Team.Red);
+        mm.SwitchRobot(MatchManager.Team.Red);
+        return mm.HumanIndex(MatchManager.Team.Red) != before;
     }
 
     public static Func<Vector2> TestInput;   // automated network test drives the joiner's robot
@@ -389,9 +497,8 @@ public class NetSession : MonoBehaviour
     void OnInput(ulong sender, FastBufferReader r)
     {
         if (!IsHost) return;
-        r.ReadValueSafe(out float drive); r.ReadValueSafe(out float turn); r.ReadValueSafe(out bool action); r.ReadValueSafe(out byte sw);
+        r.ReadValueSafe(out float drive); r.ReadValueSafe(out float turn); r.ReadValueSafe(out bool action);
         Remote.Drive = drive; Remote.Turn = turn; Remote.Action = action;
-        if (sw != lastSwitch) { lastSwitch = sw; if (MatchManager.Instance) MatchManager.Instance.SwitchRobot(MatchManager.Team.Red); }
     }
 
     // ---- helpers ------------------------------------------------------------------------------
