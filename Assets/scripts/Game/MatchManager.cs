@@ -2,7 +2,9 @@ using System;
 using UnityEngine;
 
 // Runs a match: best of 3 periods. A period ends when its clock runs out or a team reaches
-// GameConfig.goalsPerPeriod; the team with more goals wins it, a tie goes to sudden death.
+// GameConfig.goalsPerPeriod; the team with more goals wins it, a tie goes to sudden death: 90 s
+// (SuddenDeathTime) on the clock, the next goal wins; at time the team with more shots on goal in
+// the period wins, and level shots mean a new face-off and another 90 s.
 // The first team to win 2 periods wins the match. The puck reports goals with ScoreGoal;
 // GoalsRed / GoalsBlue hold the current period's goals.
 public class MatchManager : MonoBehaviour
@@ -22,6 +24,10 @@ public class MatchManager : MonoBehaviour
     public Team? matchWinner { get; private set; }
     public int GoalsRed { get; private set; }
     public int GoalsBlue { get; private set; }
+    // Shots on goal in the current period (host; the sudden death tiebreak). See TrackShots.
+    public int ShotsRed { get; private set; }
+    public int ShotsBlue { get; private set; }
+    public int SuddenDeathRounds { get; private set; }   // 90 s rounds started in this period's sudden death
 
     // UI hooks.
     public event Action<string, Color> Banner;
@@ -52,8 +58,14 @@ public class MatchManager : MonoBehaviour
     AudioSource music; float musicVolume = 0.7f;
     int lastBeep;
 
-    // A face-off after the puck left the rink is quicker than the one that starts a period or follows a goal.
-    public const float CountdownTime = 3f, FaceoffCountdownTime = 2f;
+    // A new period (and sudden death) counts 3 s; after a goal ("2, 1, VALENDO") and after the puck
+    // left the rink the face-off counts 2 s.
+    public const float CountdownTime = 3f, GoalCountdownTime = 2f, FaceoffCountdownTime = 2f;
+    public const float SuddenDeathTime = 90f;
+    // Period break: the winner's banner first, then the score in periods (both as Banner events, so
+    // the online joiner gets them too).
+    public const float PeriodsBannerAt = 1.5f;
+    public static string PeriodsText(int blue, int red) => "AZUL " + blue + " × " + red + " VERMELHO em períodos";
     const float GoalPauseTime = 2.2f, DecidingGoalPauseTime = 3.5f, PeriodBreakTime = 3.5f, AfterGoalBreakTime = 2.5f;
     // After a period-winning goal the celebration already happened in the goal pause: a shorter break.
     float periodBreak = PeriodBreakTime;
@@ -220,9 +232,10 @@ public class MatchManager : MonoBehaviour
     void NextPeriod()
     {
         period++;
-        suddenDeath = false; pendingWinner = null;
+        suddenDeath = false; pendingWinner = null; SuddenDeathRounds = 0;
         clock = GameConfig.minutesPerPeriod * 60f;
         ResetScore();
+        ShotsRed = ShotsBlue = 0; shotLatch[0] = shotLatch[1] = false;
         Kickoff();
     }
 
@@ -376,7 +389,59 @@ public class MatchManager : MonoBehaviour
     {
         if (state != State.Playing && state != State.Countdown) return;
         AssignRoles(0); AssignRoles(1);
+        if (state == State.Playing && !NetSession.IsClient) TrackShots();
     }
+
+    // ---- shots on goal -----------------------------------------------------------------------
+    // A shot on goal: the puck is in front of a net, within ShotZoneDepth of its mouth, moving at it
+    // faster than MinShotSpeed on a line that crosses the mouth (between the posts). It counts as it
+    // comes in, so a shot the keeper stops is a shot; a goal always counts as one. One per approach:
+    // that net counts again only after the puck has left the zone or turned away (a save, a rebound).
+    public const float ShotZoneDepth = 600f, MinShotSpeed = 450f, PuckRadius = 30f;
+    readonly bool[] shotLatch = new bool[2];   // per net, by owner team
+
+    // Pure check, for tests too. mouth: centre of the goal line; inward: x direction toward the rink
+    // centre (+1 or -1); halfWidth: half the mouth along z.
+    internal static bool IsShotOnGoal(Vector3 puck, Vector3 vel, Vector3 mouth, float inward, float halfWidth)
+    {
+        float dist = (puck.x - mouth.x) * inward;              // in front of the line, toward the rink
+        float vIn = -vel.x * inward;                            // speed toward the line
+        if (dist < -PuckRadius || dist > ShotZoneDepth || vIn < MinShotSpeed) return false;
+        float zAt = puck.z + vel.z * Mathf.Max(dist, 0f) / vIn;
+        return Mathf.Abs(zAt - mouth.z) <= halfWidth + PuckRadius;
+    }
+
+    // The mouth of the net that team owner defends, from its scoring trigger.
+    internal bool NetMouth(Team owner, out Vector3 mouth, out float inward, out float halfWidth)
+    {
+        var g = owner == Team.Red ? refs.redGoal : refs.blueGoal;
+        mouth = default; inward = 1f; halfWidth = 0f;
+        if (!g || !g.TryGetComponent(out Collider c) || !c.enabled) return false;
+        var b = c.bounds;
+        inward = Mathf.Sign(Rink.Center.x - b.center.x);
+        mouth = new Vector3(b.center.x + inward * b.extents.x, 0f, b.center.z);
+        halfWidth = b.extents.z;
+        return true;
+    }
+
+    void TrackShots()
+    {
+        var prb = puckGo.GetComponent<Rigidbody>();
+        if (!prb || (puckGo.TryGetComponent(out global::Puck pk) && pk.InNet)) return;
+        Vector3 p = prb.position, v = prb.linearVelocity;
+        for (int owner = 0; owner < 2; owner++)
+        {
+            if (!NetMouth((Team)owner, out var mouth, out float inward, out float hw)) continue;
+            float dist = (p.x - mouth.x) * inward, vIn = -v.x * inward;
+            if (shotLatch[owner]) { if (dist > ShotZoneDepth + 50f || vIn < 100f) shotLatch[owner] = false; continue; }   // out of the zone, stopped or turned away
+            if (IsShotOnGoal(p, v, mouth, inward, hw)) { shotLatch[owner] = true; CountShot(owner == 0 ? Team.Blue : Team.Red); }
+        }
+    }
+
+    void CountShot(Team shooter) { if (shooter == Team.Red) ShotsRed++; else ShotsBlue++; }
+
+    // Tests: set the shot counts.
+    internal void SetShots(int red, int blue) { ShotsRed = red; ShotsBlue = blue; }
 
     // Online the game can't stop for the other player: Esc opens the pause menu as an overlay
     // (time and state go on) so the player can still leave the match.
@@ -450,23 +515,21 @@ public class MatchManager : MonoBehaviour
                 break;
 
             case State.Playing:
-                if (!suddenDeath)
-                {
-                    clock -= Time.deltaTime;
-                    if (clock <= 0f) { clock = 0f; EndPeriodOnTime(); break; }
-                }
+                clock -= Time.deltaTime;   // sudden death runs its own 90 s clock
+                if (clock <= 0f) { clock = 0f; if (suddenDeath) EndSuddenDeathOnTime(); else EndPeriodOnTime(); }
                 break;
 
             case State.GoalPause:
                 if (stateTime >= goalPause)
                 {
                     if (pendingWinner is Team w) { pendingWinner = null; periodBreak = AfterGoalBreakTime; EndPeriod(w); }
-                    else Kickoff();
+                    else Kickoff(GoalCountdownTime);
                 }
                 break;
 
             case State.PeriodBreak:
-                if (stateTime >= periodBreak) NextPeriod();
+                if (breakBanner != null && stateTime >= PeriodsBannerAt) { Banner?.Invoke(breakBanner, breakColor); breakBanner = null; }
+                if (stateTime >= periodBreak) { if (matchWinner.HasValue) SetState(State.Result); else NextPeriod(); }
                 break;
 
             case State.Result:
@@ -478,7 +541,13 @@ public class MatchManager : MonoBehaviour
     public void ScoreGoal(Team scorer)
     {
         if (scorer == Team.Red) GoalsRed++; else GoalsBlue++;
-        if (state == State.Playing) OnGoal(scorer);
+        if (state == State.Playing)
+        {
+            int net = scorer == Team.Red ? 1 : 0;   // owner of the net scored in
+            if (!shotLatch[net]) CountShot(scorer);  // a goal is always a shot on goal
+            shotLatch[net] = true;
+            OnGoal(scorer);
+        }
         GoalScored?.Invoke(scorer);
     }
 
@@ -515,33 +584,65 @@ public class MatchManager : MonoBehaviour
         if (frame) FxPool.GoalFrameFlash(frame);
     }
 
+    static readonly Color SuddenColor = new Color(1f, 0.8f, 0.2f);
+
     void EndPeriodOnTime()
     {
         int r = GoalsRed, b = GoalsBlue;
-        if (r == b)
-        {
-            GameSfx.Buzzer();
-            suddenDeath = true;
-            Banner?.Invoke("MORTE SÚBITA!", new Color(1f, 0.8f, 0.2f));
-            Kickoff();
-            return;
-        }
+        if (r == b) { StartSuddenDeath("MORTE SÚBITA!"); return; }
         periodBreak = PeriodBreakTime;
         EndPeriod(r > b ? Team.Red : Team.Blue);
     }
 
-    void EndPeriod(Team winner)
+    // Tied at the buzzer, or level shots when sudden death runs out: 90 s more from a face-off.
+    void StartSuddenDeath(string banner)
+    {
+        GameSfx.Buzzer();
+        suddenDeath = true; SuddenDeathRounds++;
+        clock = SuddenDeathTime;
+        Banner?.Invoke(banner, SuddenColor);
+        Kickoff();
+    }
+
+    // Sudden death ran out with no goal: more shots on goal in the period wins it.
+    void EndSuddenDeathOnTime()
+    {
+        if (ShotsRed == ShotsBlue) { StartSuddenDeath("CHUTES " + ShotsBlue + " × " + ShotsRed + ": MAIS 90 s"); return; }
+        var w = ShotsRed > ShotsBlue ? Team.Red : Team.Blue;
+        int most = Mathf.Max(ShotsRed, ShotsBlue), least = Mathf.Min(ShotsRed, ShotsBlue);
+        periodBreak = PeriodBreakTime;
+        EndPeriod(w, (w == Team.Red ? "VERMELHO" : "AZUL") + " VENCE NOS CHUTES " + most + " × " + least);
+    }
+
+    string breakBanner; Color breakColor;
+
+    // The period break shows who won it (or why: shots), then the score in periods ("AZUL 1 × 0
+    // VERMELHO em períodos"). After a deciding goal the goal pause already celebrated it, so the
+    // shorter break shows the periods score only. A match won on shots holds a short break on its
+    // banner before the result, so the reason is seen.
+    void EndPeriod(Team winner, string reason = null)
     {
         if (winner == Team.Red) periodsRed++; else periodsBlue++;
         RobotMotor.Frozen = true;
         GameSfx.Buzzer();
+        var col = winner == Team.Red ? RedColor : BlueColor;
+        breakBanner = null;
         if (periodsRed >= 2 || periodsBlue >= 2)
         {
             matchWinner = periodsRed >= 2 ? Team.Red : Team.Blue;
-            SetState(State.Result);
+            if (reason == null) { SetState(State.Result); return; }
+            Banner?.Invoke(reason, col);
+            periodBreak = AfterGoalBreakTime;
+            SetState(State.PeriodBreak);
             return;
         }
-        Banner?.Invoke((winner == Team.Red ? "VERMELHO" : "AZUL") + " VENCE O " + period + "º PERÍODO", winner == Team.Red ? RedColor : BlueColor);
+        string periods = PeriodsText(periodsBlue, periodsRed);
+        if (periodBreak >= PeriodBreakTime)
+        {
+            Banner?.Invoke(reason ?? (winner == Team.Red ? "VERMELHO" : "AZUL") + " VENCE O " + period + "º PERÍODO", col);
+            breakBanner = periods; breakColor = col;
+        }
+        else Banner?.Invoke(periods, col);
         SetState(State.PeriodBreak);
     }
 
