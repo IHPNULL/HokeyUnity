@@ -71,7 +71,7 @@ public class ImpactSound : MonoBehaviour
         bool metal = set != clink;   // robot on robot / robot on boards
         if (metal && speed > 400f) FxPool.Sparks(contact.point, contact.normal, t);
         src.pitch = Random.Range(0.92f, 1.08f) * Mathf.Lerp(0.95f, 1.05f, t);
-        src.PlayOneShot(Clip(set), Volume * Mathf.Lerp(0.25f, 1f, t));
+        src.PlayOneShot(Clip(set), Volume * Mathf.Lerp(0.25f, 1f, t) * Settings.Effects);
         lastTime = Time.time;
         LastPlayed = set == heavyClang ? "clang" : set == clink ? "clink" : "clank";
         NetSession.SendEvent(NetSession.Ev.Impact, metal && speed > 400f ? "s" + t.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) : "", default,
@@ -88,7 +88,7 @@ public class ImpactSound : MonoBehaviour
         if (remote == null) { var go = new GameObject("Remote Impacts"); remote = go.AddComponent<AudioSource>(); remote.playOnAwake = false; remote.spatialBlend = 0f; }
         var set = kind == 0 ? heavyClang : kind == 2 ? clink : clank;
         remote.pitch = Random.Range(0.92f, 1.08f);
-        remote.PlayOneShot(Clip(set), volume);
+        remote.PlayOneShot(Clip(set), volume * Settings.Effects);
     }
 
     // The sound bank's recorded hits when there are any, else the synthesized ones.

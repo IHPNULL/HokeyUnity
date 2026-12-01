@@ -103,10 +103,11 @@ public class MatchManager : MonoBehaviour
         puck.OutOfPlay += OnPuckOut;
         music = refs.music;
         if (music) { music.loop = true; musicVolume = music.volume; if (!music.isPlaying) music.Play(); }
+        Settings.Changed += ApplyMusicVolume;
         EnterMenu();
     }
 
-    void OnDestroy() { puck.OutOfPlay -= OnPuckOut; if (Instance == this) Instance = null; moverp1.Frozen = false; Time.timeScale = 1f; }
+    void OnDestroy() { Settings.Changed -= ApplyMusicVolume; puck.OutOfPlay -= OnPuckOut; if (Instance == this) Instance = null; moverp1.Frozen = false; Time.timeScale = 1f; }
 
     static GameObject Clone(GameObject src, int n)
     {
@@ -397,6 +398,11 @@ public class MatchManager : MonoBehaviour
 
     public void QuitToMenu() { OverlayOpen = false; EnterMenu(); }
 
+    // The UI's own screens over pause (OPÇÕES) use Esc as back: they take the key this frame.
+    public static Func<bool> PauseKeyTaken;
+    // Tab / Shift switch robots in play, but not under the online menu overlay.
+    public bool SwitchKeysLive => (state == State.Playing || state == State.Countdown) && !OverlayOpen;
+
     // Tests: jump the period clock.
     public void SetClock(float seconds) => clock = seconds;
 
@@ -410,10 +416,10 @@ public class MatchManager : MonoBehaviour
 
     void Update()
     {
-        if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.P)) TogglePause();
+        if ((Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.P)) && !(PauseKeyTaken?.Invoke() ?? false)) TogglePause();
         // Switch keys. The online joiner's keys go to the host as a request (NetSession.RequestSwitch);
         // online the host's keys only ever switch blue; nothing under the online menu overlay.
-        if ((state == State.Playing || state == State.Countdown) && !NetSession.IsClient && !OverlayOpen)
+        if (SwitchKeysLive && !NetSession.IsClient)
         {
             if (Input.GetKeyDown(KeyCode.Tab) || Input.GetKeyDown(KeyCode.LeftShift)) SwitchRobot(Team.Blue);
             if (Input.GetKeyDown(KeyCode.RightShift)) SwitchRobot(GameConfig.players == GameConfig.Players.One || NetSession.Online ? Team.Blue : Team.Red);
@@ -547,7 +553,7 @@ public class MatchManager : MonoBehaviour
         if (music)
         {
             bool calm = s == State.Menu || s == State.Result;
-            music.volume = calm ? musicVolume : musicVolume * 0.45f;
+            ApplyMusicVolume();
             // Menu track in the menus, the match track while playing (free Asset Store music).
             var bank = SoundBank.Get();
             var want = bank ? (calm ? bank.menuMusic : bank.matchMusic) : null;
@@ -556,6 +562,14 @@ public class MatchManager : MonoBehaviour
         if (s == State.Countdown) lastBeep = 0;
         if (!keepTime) stateTime = 0f;
         StateChanged?.Invoke();
+    }
+
+    // Quieter under play; OPÇÕES Música scales both.
+    void ApplyMusicVolume()
+    {
+        if (!music) return;
+        bool calm = state == State.Menu || state == State.Result;
+        music.volume = (calm ? musicVolume : musicVolume * 0.45f) * Settings.Music;
     }
 
     // Kickoff spots in 1x1 coordinates (mapped onto the rink with Rink.W): [0] center forward, wings behind.

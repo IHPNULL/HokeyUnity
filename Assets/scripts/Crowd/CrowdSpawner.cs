@@ -86,7 +86,7 @@ public class CrowdSpawner : MonoBehaviour
             if (cheering >= 0) DrawGroup(team, mat, cheering, t, cheerPose: true);
         }
 
-        if (murmur) murmur.volume = crowdVolume * 0.5f;
+        if (murmur) murmur.volume = crowdVolume * 0.5f * Settings.Effects;
     }
 
     void DrawGroup(int team, Material mat, int cheering, float t, bool cheerPose)
@@ -115,7 +115,7 @@ public class CrowdSpawner : MonoBehaviour
     {
         if (roar && roar.isPlaying && Time.time > cheerUntil)
         {
-            roar.volume = Mathf.MoveTowards(roar.volume, 0f, Time.deltaTime * crowdVolume / 1.2f);
+            roar.volume = Mathf.MoveTowards(roar.volume, 0f, Time.deltaTime * crowdVolume * Settings.Effects / 1.2f);
             if (roar.volume <= 0.001f) roar.Stop();
         }
     }
@@ -123,7 +123,7 @@ public class CrowdSpawner : MonoBehaviour
     public void Cheer(int team)
     {
         cheeringTeam = team; cheerUntil = Time.time + cheerSeconds;
-        if (roar) { roar.volume = crowdVolume; roar.Play(); }
+        if (roar) { roar.volume = crowdVolume * Settings.Effects; roar.Play(); }
     }
 
     // ---------- synthesized crowd audio ----------
@@ -132,7 +132,7 @@ public class CrowdSpawner : MonoBehaviour
         murmur = gameObject.AddComponent<AudioSource>();
         var bank = SoundBank.Get();
         murmur.clip = bank && bank.crowdAmbience ? bank.crowdAmbience : Noise("crowd_murmur", 8f, 0.25f, 0.06f, loopable: true);
-        murmur.loop = true; murmur.spatialBlend = 0f; murmur.volume = crowdVolume * 0.5f; murmur.Play();
+        murmur.loop = true; murmur.spatialBlend = 0f; murmur.volume = crowdVolume * 0.5f * Settings.Effects; murmur.Play();
         roar = gameObject.AddComponent<AudioSource>();
         roar.clip = bank && bank.crowdCheer ? bank.crowdCheer : Noise("crowd_roar", cheerSeconds, 0.55f, 0.18f, loopable: false);
         roar.spatialBlend = 0f; roar.playOnAwake = false;
