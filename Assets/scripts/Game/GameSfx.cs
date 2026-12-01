@@ -33,7 +33,7 @@ public static class GameSfx
     public static void Beep() { Play(Bank(b => b.countdownBeep, beep), 0.6f); NetSession.SendEvent(NetSession.Ev.Beep); }
     public static void Go() { Play(Bank(b => b.countdownGo, go), 0.7f); NetSession.SendEvent(NetSession.Ev.Go); }
 
-    static void Play(AudioClip c, float v) { if (src && c) src.PlayOneShot(c, v); }
+    static void Play(AudioClip c, float v) { if (src && c) src.PlayOneShot(c, v * Settings.Effects); }   // OPÇÕES: Efeitos
 
     static float Saw(float ph) => 2f * (ph - Mathf.Floor(ph + 0.5f));
     static float Square(float ph) => (ph - Mathf.Floor(ph)) < 0.5f ? 1f : -1f;
