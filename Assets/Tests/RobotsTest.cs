@@ -426,13 +426,15 @@ public class RobotsTest
     // from above (deck marks) and low from the front (team glow). RenderTexture shots: batch mode
     // never resumes WaitForEndOfFrame.
     [UnityTest]
-    public IEnumerator TeamColourShots([Values(0, 1, 2)] int arena)
+    public IEnumerator TeamColourShots([Values(0, 1, 2)] int arena, [Values("ima/trator", "canhao/faisca", "faisca/canhao")] string pair)
     {
         var dir = System.Environment.GetEnvironmentVariable("G_SHOT_DIR");
         if (dir == null) { Assert.Pass("no G_SHOT_DIR"); yield break; }
         Time.timeScale = 1f;
         GameConfig.format = GameConfig.Format.OneVsOne; GameConfig.players = GameConfig.Players.Two; GameConfig.kind = GameConfig.Kind.QuickMatch; GameConfig.arena = arena;
-        GameConfig.blueRobots = new[] { "trator", "faisca", "omega" }; GameConfig.redRobots = new[] { "ima", "canhao", "omega" };
+        // red/blue in robot 0 of each team: Ímã and Trator (G9), and Faísca and Canhão on both teams (their arm chevrons are gone).
+        string redBot = pair.Split('/')[0], blueBot = pair.Split('/')[1];
+        GameConfig.blueRobots = new[] { blueBot, "faisca", "omega" }; GameConfig.redRobots = new[] { redBot, "canhao", "omega" };
         SceneManager.LoadScene("MENU");
         yield return null; yield return null;
         mm = MatchManager.Instance;
@@ -457,7 +459,7 @@ public class RobotsTest
         {
             cam.transform.position = p; cam.transform.LookAt(look);
             yield return new WaitForSeconds(0.3f);
-            GoalMomentShotsTest.Shot($"g9_ima_red_trator_blue_arena{arena}_{shot}", dir);
+            GoalMomentShotsTest.Shot($"g9_{redBot}_red_{blueBot}_blue_arena{arena}_{shot}", dir);
         }
         Object.Destroy(cam.gameObject);
     }

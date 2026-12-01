@@ -32,9 +32,11 @@ public class GameUI : MonoBehaviour
     class BannerView { public Image plate, bar; public Text text; }
     readonly BannerView[] banners = new BannerView[2];
     readonly Text[] countTexts = new Text[2];
+    // Sudden death: "CHUTES A GOL 2 x 1" (blue first) by the scoreboard, one per view.
+    readonly Text[] shotsTexts = new Text[2];
     Rect[] views = { new Rect(0, 0, 1, 1) };   // [0] full screen / red (top) view, [1] blue (bottom) view
     Image[] redDots = new Image[2], blueDots = new Image[2];
-    float bannerUntil;
+    float bannerUntil; bool bannerKeep;   // bannerKeep: the periods banner runs its full time into the next countdown
     Text hudHint;
 
     // HUD tool chip, one per local player: tool name, ready / cooldown bar, claw holding.
@@ -68,10 +70,11 @@ public class GameUI : MonoBehaviour
     string dropShown = "";   // the disconnect reason on the online screen, shown as a warning
 
     // Result
-    Text resultTitle, resultSub, resultPeriods, resultInfo;
+    Text resultTitle, resultSub, resultPeriods, resultInfo; RectTransform resultPanel, resultCol;
     GameObject btnNext, btnAgain, btnSwap; Text btnAgainLabel;
     // Goals per period of the current match, blue first (H3). Read off the score when a period ends.
-    readonly List<(int blue, int red)> periodGoals = new();
+    // Goals per period, and for a period won on shots in sudden death the shots (0, 0 otherwise).
+    readonly List<(int blue, int red, int shotsBlue, int shotsRed)> periodGoals = new();
     bool swapPending, swapNext;   // TROCAR ROBÔS: robot select, then the rematch (or the next tournament match)
 
     static readonly Color Bg = new Color(0.04f, 0.07f, 0.13f, 0.88f);
@@ -519,6 +522,15 @@ public class GameUI : MonoBehaviour
             plate.gameObject.SetActive(false);
         }
 
+        for (int i = 0; i < 2; i++)
+        {
+            var st = shotsTexts[i] = Label(hud.transform, "", 22, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
+            st.gameObject.name = "Shots" + (i == 0 ? "" : " 2");
+            st.rectTransform.sizeDelta = new Vector2(600, 30);
+            st.gameObject.AddComponent<Outline>().effectColor = new Color(0, 0, 0, 0.8f);
+            st.gameObject.SetActive(false);
+        }
+
         hudHint = Label(hud.transform, "Esc: pausar", 22, new Color(1, 1, 1, 0.55f), TextAnchor.LowerRight);
         Fill(hudHint.rectTransform); hudHint.rectTransform.offsetMax = new Vector2(-24, 0); hudHint.rectTransform.offsetMin = new Vector2(0, 16);
 
@@ -641,13 +653,62 @@ public class GameUI : MonoBehaviour
                 var p = plate.rectTransform;
                 // Under the countdown number, clear of the tool chip and the split-line scoreboard.
                 p.anchorMin = p.anchorMax = new Vector2(v.center.x, v.y + v.height * 0.2f);
-                p.pivot = new Vector2(0.5f, 0.5f); p.anchoredPosition = Vector2.zero;
+                p.pivot = new Vector2(0.5f, 0.5f);
                 p.sizeDelta = new Vector2(tx.preferredWidth + 64f, tx.fontSize * 1.2f + 28f);
+                // 2P: the top view's bottom edge is the split line, where the scoreboard sits. Keep
+                // CardBoardGap between the card and the board (it sat ~35 px off).
+                float lift = 0f;
+                if (!full && v.y > 0.01f)
+                {
+                    float h = root.rect.height;
+                    float boardTop = v.y * h + board.rect.height * board.localScale.y * 0.5f;
+                    float cardBottom = (v.y + v.height * 0.2f) * h - p.sizeDelta.y * 0.5f;
+                    lift = Mathf.Max(0f, boardTop + CardBoardGap - cardBottom);
+                }
+                p.anchoredPosition = new Vector2(0, lift);
             }
             if (plate.gameObject.activeSelf != on) plate.gameObject.SetActive(on);
         }
     }
 
+    // Sudden death: the shots on goal under the clock, so the tiebreak is never a surprise. In 1P
+    // under the board; in 2P the board is on the split line: above it in the top view, below it in
+    // the bottom one. The joiner reads the host's counts from the snapshot (v3).
+    void UpdateShots(bool covered)
+    {
+        bool on = mm.suddenDeath && !covered && (mm.state == MatchManager.State.Playing || mm.state == MatchManager.State.Countdown
+                  || mm.state == MatchManager.State.GoalPause || mm.state == MatchManager.State.Paused);
+        float half = board.rect.height * board.localScale.y * 0.5f;
+        for (int i = 0; i < shotsTexts.Length; i++)
+        {
+            var st = shotsTexts[i]; bool show = on && i < views.Length;
+            if (st.gameObject.activeSelf != show) st.gameObject.SetActive(show);
+            if (!show) continue;
+            string s = ShotsLine(mm.ShotsBlue, mm.ShotsRed); if (st.text != s) st.text = s;
+            var rt = st.rectTransform;
+            if (views.Length == 1)
+            {
+                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 1f); rt.pivot = new Vector2(0.5f, 1f);
+                rt.anchoredPosition = new Vector2(0, board.anchoredPosition.y - board.rect.height - 6f);
+            }
+            else
+            {
+                bool top = views[i].y > 0.01f;   // the top view's bottom edge is the split line
+                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, top ? views[i].y : views[i].yMax);
+                rt.pivot = new Vector2(0.5f, top ? 0f : 1f);
+                rt.anchoredPosition = new Vector2(0, top ? half + 4f : -half - 4f);
+            }
+        }
+    }
+
+    public static string ShotsLine(int blue, int red) => "CHUTES A GOL " + blue + " x " + red;
+    public string ShotsTextIn(int view) => shotsTexts[view].gameObject.activeInHierarchy ? shotsTexts[view].text : "";   // tests
+    public bool HudHintShown => hudHint.gameObject.activeInHierarchy;
+    public bool ChipShown(MatchManager.Team t) => chips[(int)t].go.activeInHierarchy;
+    public bool ScoreboardShown => board.gameObject.activeInHierarchy;
+    public RectTransform ResultPanelRect => resultPanel;
+
+    public const float CardBoardGap = 64f;   // canvas units (1080 high)
     public bool ControlsCardShown(int view) => cardPlates[view].gameObject.activeInHierarchy;   // tests
     public string ControlsCardText(int view) => cardTexts[view].text;
     public RectTransform ControlsCardRect(int view) => cardPlates[view].rectTransform;
@@ -658,7 +719,7 @@ public class GameUI : MonoBehaviour
     void UpdateChip(ToolChip c, MatchManager.Team team)
     {
         var tools = LocalTools(team);
-        bool show = tools && tools.spec && tools.Tool != RobotTool.None;
+        bool show = tools && tools.spec && tools.Tool != RobotTool.None && mm.state != MatchManager.State.Result;
         c.go.SetActive(show); if (!show) return;
         // Bottom-left of that player's view. In the 2P split the top view's bottom edge is the split
         // line, so its chip goes to the view's top-left corner instead (never on the split line).
@@ -741,7 +802,8 @@ public class GameUI : MonoBehaviour
         var sb = new System.Text.StringBuilder();
         sb.Append(Head("OBJETIVO"));
         sb.Append("Empurre o disco para o gol do outro time. Um período acaba quando o relógio zera ou quando um time faz "
-                  + GameConfig.goalsPerPeriod + (GameConfig.goalsPerPeriod == 1 ? " gol" : " gols") + ". Vença 2 de 3 períodos.\n\n");
+                  + GameConfig.goalsPerPeriod + (GameConfig.goalsPerPeriod == 1 ? " gol" : " gols") + ". Vença 2 de 3 períodos. "
+                  + "Na morte súbita, se ninguém marcar em 90 s, vence quem deu mais chutes a gol.\n\n");
         sb.Append(Head("CONTROLES"));
         sb.Append("1 jogador e online: W A S D ou setas para dirigir. Espaço usa a ferramenta. Tab troca de robô no 2 x 2 e no 3 x 3. Esc pausa.\n");
         sb.Append("2 jogadores (tela dividida): AZUL dirige com W A S D, usa a ferramenta com Espaço e troca com Tab. "
@@ -790,8 +852,9 @@ public class GameUI : MonoBehaviour
     {
         result = Stretch("Result", root);
         var shade = Img("Shade", result.transform, new Color(0, 0, 0, 0.45f)); Fill(shade.rectTransform);
-        var panel = Img("Panel", result.transform, MenuBg, round).rectTransform; panel.sizeDelta = new Vector2(900, 880);
+        var panel = resultPanel = Img("Panel", result.transform, MenuBg, round).rectTransform; panel.sizeDelta = new Vector2(900, 880);
         var col = Column("Col", panel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(820, 820), 16);
+        resultCol = (RectTransform)col;
         resultTitle = Label(col, "VITÓRIA!", 92, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Size(resultTitle, 820, 130);
         resultSub = Label(col, "", 40, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Size(resultSub, 820, 56);
         // Goals in each period, blue first (H3 / U19).
@@ -827,16 +890,26 @@ public class GameUI : MonoBehaviour
         { periodGoals.Clear(); sessionMatches++; }
         if ((s == MatchManager.State.PeriodBreak || s == MatchManager.State.Result) && s != lastState && mm.period >= 1)
         {
-            while (periodGoals.Count < mm.period) periodGoals.Add((0, 0));
-            periodGoals[mm.period - 1] = (mm.GoalsBlue, mm.GoalsRed);
+            while (periodGoals.Count < mm.period) periodGoals.Add((0, 0, 0, 0));
+            // Level goals in sudden death: the period went on shots. The shot counts are the host's
+            // (an online joiner reads 0 x 0 and leaves the marker out).
+            bool onShots = mm.suddenDeath && mm.GoalsBlue == mm.GoalsRed && mm.ShotsBlue != mm.ShotsRed;
+            periodGoals[mm.period - 1] = (mm.GoalsBlue, mm.GoalsRed, onShots ? mm.ShotsBlue : 0, onShots ? mm.ShotsRed : 0);
         }
         lastState = s;
     }
 
-    public static string PeriodLine(IList<(int blue, int red)> goals)
+    // "Gols por período: 1º 2 x 1  ·  2º 0 x 2  ·  3º 1 x 1 (chutes 3 x 2)", blue first.
+    public static string PeriodLine(IList<(int blue, int red, int shotsBlue, int shotsRed)> goals)
     {
         var parts = new List<string>();
-        for (int i = 0; i < goals.Count; i++) parts.Add((i + 1) + "º " + goals[i].blue + " x " + goals[i].red);
+        for (int i = 0; i < goals.Count; i++)
+        {
+            var g = goals[i];
+            string part = (i + 1) + "º " + g.blue + " x " + g.red;
+            if (g.shotsBlue != g.shotsRed) part += " (chutes " + g.shotsBlue + " x " + g.shotsRed + ")";
+            parts.Add(part);
+        }
         return parts.Count == 0 ? "" : "Gols por período: " + string.Join("  ·  ", parts);
     }
     public string ResultPeriodsText => resultPeriods.text;   // tests
@@ -1008,7 +1081,7 @@ public class GameUI : MonoBehaviour
         // must not restart or leave by accident, so these buttons wait a moment.
         if (s == MatchManager.State.Result && !resultWasOpen) GuardSubmit(result);
         if (overlay && !pauseWasOpen) GuardSubmit(pause);
-        if (s == MatchManager.State.Countdown && bannerUntil - Time.unscaledTime < 1f || s == MatchManager.State.Result || menu) { bannerUntil = 0; foreach (var b in banners) b.text.text = ""; }   // a banner under 1 s old (MORTE SÚBITA!) stays
+        if (s == MatchManager.State.Countdown && bannerUntil - Time.unscaledTime < 1f && !bannerKeep || s == MatchManager.State.Result || menu) { bannerUntil = 0; foreach (var b in banners) b.text.text = ""; }   // a banner under 1 s old (MORTE SÚBITA!) stays; so does the periods score
         LayoutViews();
     }
 
@@ -1078,6 +1151,9 @@ public class GameUI : MonoBehaviour
     }
 
     public const float BoardScale2P = 0.68f;
+    public static readonly Color ClockWarn = new Color(1f, 0.75f, 0.2f);
+    public string ClockText => clockText.text;   // tests
+    public Color ClockColor => clockText.color;
     public RectTransform ViewTag(MatchManager.Team t) => viewTags[(int)t];   // tests
 
     // A band of view v, from lo to hi of its height.
@@ -1107,6 +1183,9 @@ public class GameUI : MonoBehaviour
             resultTitle.text = blueWon ? "AZUL VENCE!" : "VERMELHO VENCE!";
             resultTitle.color = blueWon ? MatchManager.BlueColor : MatchManager.RedColor;
         }
+        // "VERMELHO VENCE!" at 92 px ran past the panel's edges: fit the title inside the column.
+        resultTitle.fontSize = 92;
+        while (resultTitle.fontSize > 48 && resultTitle.preferredWidth > 820f) resultTitle.fontSize -= 4;
         // Blue first, like the HUD and the jumbotron.
         resultSub.text = one && !NetSession.Online ? "Períodos: Você " + mm.periodsBlue + " x " + mm.periodsRed + " Computador"
                                                    : "Períodos: AZUL " + mm.periodsBlue + " x " + mm.periodsRed + " VERMELHO";
@@ -1120,12 +1199,19 @@ public class GameUI : MonoBehaviour
         else resultInfo.text = NetSession.IsClient ? "Aguardando o anfitrião: ele pode começar a revanche."
             : one ? ArenaTheme.Names[GameConfig.arena] + " · " + GameConfig.Name(GameConfig.difficulty) : ArenaTheme.Names[GameConfig.arena];
         resultPeriods.text = PeriodLine(periodGoals);
+        resultPeriods.fontSize = 30;   // a shots marker makes the line longer: keep it inside the panel
+        while (resultPeriods.fontSize > 20 && resultPeriods.preferredWidth > 820f) resultPeriods.fontSize -= 2;
         resultPeriods.gameObject.SetActive(periodGoals.Count > 0);
         btnNext.SetActive(mm.TournamentNextAvailable && !NetSession.Online);
         btnAgain.SetActive(!mm.TournamentWon && !NetSession.IsClient);
         btnAgainLabel.text = tour && !blueWon ? "TENTAR DE NOVO" : "JOGAR DE NOVO";
         // Online the two players pick on their own screens, so a robot change goes through the menu.
         btnSwap.SetActive(!mm.TournamentWon && !NetSession.Online);
+        // The panel hugs what it shows (it had ~150 px empty at the bottom): 40 px margin top and bottom.
+        LayoutRebuilder.ForceRebuildLayoutImmediate(resultCol);
+        float h = LayoutUtility.GetPreferredHeight(resultCol);
+        resultCol.sizeDelta = new Vector2(resultCol.sizeDelta.x, h);
+        resultPanel.sizeDelta = new Vector2(resultPanel.sizeDelta.x, h + 80f);
     }
 
     public string BannerText => banners[0] != null ? banners[0].text.text : "";   // tests
@@ -1156,6 +1242,9 @@ public class GameUI : MonoBehaviour
     public int ViewCount => views.Length;
     public Rect ViewRect(int i) => views[i];
     public RectTransform BannerPlate(int i) => banners[i].plate.rectTransform;
+    public int BannerFontSize(int i) => banners[i].text.fontSize;
+    public float BannerWidthOfView(int i) => banners[i].text.preferredWidth / (root.rect.width * views[i].width);   // text width / view width
+    public float CanvasHeight => root.rect.height;
     public string BannerTextIn(int i) => banners[i].plate.gameObject.activeSelf ? banners[i].text.text : "";
     // A menu is over the match HUD: pause, the online overlay, or OPÇÕES opened from them.
     bool MenuCovers => pause.activeSelf || SubOpen && subFrom == pause;
@@ -1178,24 +1267,39 @@ public class GameUI : MonoBehaviour
     // smaller and higher, in the top third, so the puck on the face-off spot stays in sight.
     // 2P split: each view gets its own banner in its upper band, above the net and the puck (the
     // goal view frames the net in the middle of the view), smaller to fit the half-height view.
+    // A long banner ("PERÍODOS: AZUL 1 x 0 VERMELHO") shrinks until it fits BannerFit of its
+    // view's width, so the plate never runs edge to edge.
     void SetBannerBand(BannerView b, Rect v, bool note)
     {
         bool full = v.height > 0.99f;
         float lo = full ? (note ? 0.70f : 0.55f) : 0.62f, hi = full ? (note ? 0.85f : 0.75f) : 0.82f;   // 2P: clear of the board on the split line
         Band(b.text.rectTransform, v, lo, hi);
-        b.text.fontSize = full ? (note ? 72 : 110) : (note ? 48 : 64);
+        int size = full ? (note ? 72 : 110) : (note ? 48 : 64);
+        b.text.fontSize = size;
+        float maxW = root.rect.width * v.width * BannerFit;
+        for (int k = 0; k < 4 && b.text.text != "" && b.text.preferredWidth > maxW && size > 24; k++)
+        {
+            size = Mathf.Max(24, Mathf.FloorToInt(size * maxW / b.text.preferredWidth));
+            b.text.fontSize = size;
+        }
     }
+
+    public const float BannerFit = 0.9f;
+    // How long a banner stays up. The score in periods is read, not just seen: it gets longer.
+    public const float BannerTime = 2f, PeriodsBannerTime = 3f;
+    public static float BannerDuration(string text) => text != null && text.StartsWith(MatchManager.PeriodsPrefix) ? PeriodsBannerTime : BannerTime;
 
     void ShowBanner(string text, Color c)
     {
         bool note = text == MatchManager.PuckOutText;
         LayoutViews();
-        bannerColor = c; bannerUntil = Time.unscaledTime + 2f;
+        bannerColor = c; bannerUntil = Time.unscaledTime + BannerDuration(text);
+        bannerKeep = text.StartsWith(MatchManager.PeriodsPrefix);
         for (int i = 0; i < views.Length; i++)
         {
             var b = banners[i]; var v = views[i];
-            SetBannerBand(b, v, note);
             b.text.text = text; b.text.color = Color.white;
+            SetBannerBand(b, v, note);
             // The plate hugs the text: 48 px each side, a little room below for the bar.
             var tr = b.text.rectTransform; var p = b.plate.rectTransform;
             p.anchorMin = p.anchorMax = new Vector2(v.center.x, (tr.anchorMin.y + tr.anchorMax.y) / 2f);
@@ -1215,8 +1319,9 @@ public class GameUI : MonoBehaviour
             redScore.text = mm.GoalsRed.ToString();
             blueScore.text = mm.GoalsBlue.ToString();
             int secs = Mathf.CeilToInt(mm.clock);
-            clockText.text = mm.suddenDeath ? "∞" : (secs / 60) + ":" + (secs % 60).ToString("00");
-            clockText.color = !mm.suddenDeath && mm.clock < 10f && mm.state == MatchManager.State.Playing ? new Color(1f, 0.75f, 0.2f) : Color.white;
+            // Sudden death runs its own 90 s clock (Track G): it counts down like a period, amber under 10 s.
+            clockText.text = (secs / 60) + ":" + (secs % 60).ToString("00");
+            clockText.color = mm.clock < 10f && mm.state == MatchManager.State.Playing ? ClockWarn : Color.white;
             periodText.text = mm.suddenDeath ? "MORTE SÚBITA" : "PERÍODO " + Mathf.Max(1, mm.period) + " DE 3";
             for (int i = 0; i < 2; i++)
             {
@@ -1227,7 +1332,7 @@ public class GameUI : MonoBehaviour
             string count = ""; float countScale = 1f;
             if (mm.state == MatchManager.State.Countdown)
             {
-                float len = mm.CountdownLength;   // 3 s, or 2 s for a face-off after DISCO FORA
+                float len = mm.CountdownLength;   // 3 s for a new period, 2 s after a goal or DISCO FORA
                 int n = Mathf.CeilToInt(len - mm.stateTime);
                 count = n > 0 ? n.ToString() : "";
                 countScale = 1f + 0.35f * ((len - mm.stateTime) % 1f);
@@ -1261,6 +1366,15 @@ public class GameUI : MonoBehaviour
 
             UpdateChip(chips[0], MatchManager.Team.Red); UpdateChip(chips[1], MatchManager.Team.Blue);
             UpdateCards(covered);
+            UpdateShots(covered);
+            // One "Esc: pausar" at a time: the controls card already says it. Nothing of the match HUD
+            // but the result panel on the result screen, and the scoreboard steps aside for the result
+            // and COMO JOGAR panels.
+            bool resultUp = mm.state == MatchManager.State.Result;
+            bool hintOn = !resultUp && !ControlsCardShown(0) && !ControlsCardShown(1);
+            if (hudHint.gameObject.activeSelf != hintOn) hudHint.gameObject.SetActive(hintOn);
+            bool boardOn = !result.activeSelf && !howto.activeSelf;
+            if (board.gameObject.activeSelf != boardOn) board.gameObject.SetActive(boardOn);
         }
         if (online.activeSelf && NetSession.Connecting) RefreshOnline();   // the moving dots
         if (Input.GetKeyDown(KeyCode.Escape))

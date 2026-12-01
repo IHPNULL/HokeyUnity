@@ -65,7 +65,9 @@ public class MatchManager : MonoBehaviour
     // Period break: the winner's banner first, then the score in periods (both as Banner events, so
     // the online joiner gets them too).
     public const float PeriodsBannerAt = 1.5f;
-    public static string PeriodsText(int blue, int red) => "AZUL " + blue + " × " + red + " VERMELHO em períodos";
+    // Brand copy: scores take "x", blue first.
+    public const string PeriodsPrefix = "PERÍODOS: ";
+    public static string PeriodsText(int blue, int red) => PeriodsPrefix + "AZUL " + blue + " x " + red + " VERMELHO";
     const float GoalPauseTime = 2.2f, DecidingGoalPauseTime = 3.5f, PeriodBreakTime = 3.5f, AfterGoalBreakTime = 2.5f;
     // After a period-winning goal the celebration already happened in the goal pause: a shorter break.
     float periodBreak = PeriodBreakTime;
@@ -612,17 +614,17 @@ public class MatchManager : MonoBehaviour
     // Sudden death ran out with no goal: more shots on goal in the period wins it.
     void EndSuddenDeathOnTime()
     {
-        if (ShotsRed == ShotsBlue) { StartSuddenDeath("CHUTES " + ShotsBlue + " × " + ShotsRed + ": MAIS 90 s"); return; }
+        if (ShotsRed == ShotsBlue) { StartSuddenDeath("EMPATE NOS CHUTES (" + ShotsBlue + " x " + ShotsRed + "): MAIS 90 s"); return; }
         var w = ShotsRed > ShotsBlue ? Team.Red : Team.Blue;
         int most = Mathf.Max(ShotsRed, ShotsBlue), least = Mathf.Min(ShotsRed, ShotsBlue);
         periodBreak = PeriodBreakTime;
-        EndPeriod(w, (w == Team.Red ? "VERMELHO" : "AZUL") + " VENCE NOS CHUTES " + most + " × " + least);
+        EndPeriod(w, (w == Team.Red ? "VERMELHO" : "AZUL") + " VENCE NOS CHUTES A GOL " + most + " x " + least);
     }
 
     string breakBanner; Color breakColor;
 
-    // The period break shows who won it (or why: shots), then the score in periods ("AZUL 1 × 0
-    // VERMELHO em períodos"). After a deciding goal the goal pause already celebrated it, so the
+    // The period break shows who won it (or why: shots), then the score in periods ("PERÍODOS: AZUL 1 x 0
+    // VERMELHO"). After a deciding goal the goal pause already celebrated it, so the
     // shorter break shows the periods score only. A match won on shots holds a short break on its
     // banner before the result, so the reason is seen.
     void EndPeriod(Team winner, string reason = null)

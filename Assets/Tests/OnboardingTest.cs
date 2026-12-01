@@ -87,12 +87,14 @@ public class OnboardingTest
         var card = OnScreen(ui.ControlsCardRect(0)); var count = OnScreen(ui.CountdownRect(0));
         Assert.Less(card.yMax, count.yMin, "the card sits under the countdown number");
         Assert.IsTrue(card.xMin >= 0f && card.xMax <= 1f, "on screen: " + card);
+        Assert.IsFalse(ui.HudHintShown, "1P: \"Esc: pausar\" once, on the card, not also on the hint");
         while (mm.stateTime < 1.2f && State == "Countdown") yield return null;
         Shot("H_card_1p");
 
         yield return WaitState("Playing", 6);
         yield return null;
         Assert.IsFalse(ui.ControlsCardShown(0), "gone once play starts");
+        Assert.IsTrue(ui.HudHintShown, "the hint is back once the card is gone");
 
         // A goal's countdown (whatever its length: Track G makes it 2 s) in the first match: card again.
         mm.ScoreGoal(Team.Red);
@@ -141,6 +143,12 @@ public class OnboardingTest
             Assert.IsTrue(c.yMin >= v.yMin && c.yMax <= v.yMax && c.xMin >= v.xMin && c.xMax <= v.xMax, $"card {i} {c} inside its view {v}");
             var board = OnScreen(ui.ScoreboardRect);
             Assert.IsFalse(c.Overlaps(board), $"card {i} clear of the scoreboard");
+            // The red (top) card sits above the split-line board: at least 60 canvas px between them.
+            float gap = (i == 0 ? c.yMin - board.yMax : board.yMin - c.yMax) * ui.CanvasHeight;
+            Debug.Log($"PROBE 2P card {i} to scoreboard: {gap:F0} px");
+            Assert.GreaterOrEqual(gap, 60f, $"card {i}: 60 px clear of the scoreboard");
+            // Under the countdown's band (0.3 - 0.6 of the view; the number pops up to 1.35x from its centre).
+            Assert.Less(c.yMax, v.yMin + v.height * 0.3f, $"card {i} still under its countdown number");
         }
         while (mm.stateTime < 1.2f && State == "Countdown") yield return null;
         Shot("H_card_2p");

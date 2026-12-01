@@ -369,9 +369,11 @@ public class NetSession : MonoBehaviour
     // spin in the robot's heading (RobotMotor.ImpactYaw), which the joiner's camera leaves out.
     public struct RobotState { public bool active; public Vector3 pos; public Quaternion rot; public bool boost; public float cooldown; public bool holding; public float impactYaw; }
 
-    // Snapshot layout version 2: the version 1 fields, unchanged and in the same order, then a
-    // trailer of 4 bytes per robot (tool cooldown, flags, impact yaw). v1 was 226 bytes, v2 is 250.
-    public const int SnapshotVersion = 2;
+    // Snapshot layout version 3: the version 1 fields, unchanged and in the same order, then a
+    // trailer of 4 bytes per robot (tool cooldown, flags, impact yaw; v2), then the period's shots on
+    // goal, red and blue, one byte each (v3: the joiner's sudden death line). v1 was 226 bytes, v2
+    // 250, v3 252. A v2 snapshot (no shots) still reads: the shots stay as they are.
+    public const int SnapshotVersion = 3;
     public const float CooldownStep = 0.02f;   // the cooldown travels as a byte: 0 - 5.1 s in 20 ms steps
 
     void SendSnapshot(MatchManager mm)
@@ -421,6 +423,8 @@ public class NetSession : MonoBehaviour
                 w.WriteValueSafe((byte)(tl && tl.Holding ? 1 : 0));
                 w.WriteValueSafe((short)Mathf.Clamp(Mathf.RoundToInt((m ? m.ImpactYaw : 0f) * 100f), short.MinValue, short.MaxValue));
             }
+        // v3 trailer: shots on goal this period.
+        w.WriteValueSafe((byte)Mathf.Clamp(mm.ShotsRed, 0, 255)); w.WriteValueSafe((byte)Mathf.Clamp(mm.ShotsBlue, 0, 255));
     }
 
     public static void ReadSnapshot(FastBufferReader r, MatchManager mm)
@@ -440,8 +444,12 @@ public class NetSession : MonoBehaviour
             r.ReadValueSafe(out byte cd); r.ReadValueSafe(out byte flags); r.ReadValueSafe(out short iy);
             robots[i].cooldown = cd * CooldownStep; robots[i].holding = (flags & 1) != 0; robots[i].impactYaw = iy / 100f;
         }
+        bool v3 = r.Position + 2 <= r.Length;
+        byte sr = 0, sb = 0;
+        if (v3) { r.ReadValueSafe(out sr); r.ReadValueSafe(out sb); }
         mm.NetApply((MatchManager.State)state, stateTime, clock, period, pr, pb, gr, gb, sudden,
             winner < 0 ? (MatchManager.Team?)null : (MatchManager.Team)winner, hr, hb, robots, puckPos, puckRot);
+        if (v3) mm.SetShots(sr, sb);
     }
 
     void OnSnapshot(ulong sender, FastBufferReader r)

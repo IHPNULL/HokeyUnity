@@ -134,10 +134,12 @@ public static class RobotLoadout
         var acc = spec.accent;
         return new RobotParts.Palette
         {
-            paint = Mat(team, 0.55f, 0.82f),
+            // Flat paint (art v3): low metal and gloss. At 0.55 / 0.82 the blue hull mirrored the arena
+            // lights as a cyan-to-white streak in the chase view, which read as a glow in the puck's colour.
+            paint = Mat(team, 0.1f, 0.35f),
             gun = Mat(new Color(0.30f, 0.31f, 0.35f), 0.4f, 0.6f),
             carbon = Mat(new Color(0.035f, 0.037f, 0.045f), 0.4f, 0.72f),
-            steel = Mat(new Color(0.70f, 0.72f, 0.76f), 0.92f, 0.68f),
+            steel = Mat(new Color(0.70f, 0.72f, 0.76f), 0.6f, 0.4f),   // satin, not a mirror: the Faísca deck read as a white glare
             glass = Mat(new Color(0.02f, 0.025f, 0.035f), 0.3f, 0.95f),
             led = Mat(light * 0.15f, 0f, 0.5f, light * LightLevel),
             glow = Mat(light * 0.15f, 0f, 0.5f, light * LightLevel),

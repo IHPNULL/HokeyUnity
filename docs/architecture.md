@@ -50,7 +50,7 @@ Menu → Countdown → Playing ⇄ GoalPause
   trigger) moving at it faster than `MinShotSpeed` on a line between the posts, once per approach. A
   save is a shot; a goal always is one (`IsShotOnGoal`, `TrackShots`, host only).
 - Countdowns: 3 s for a new period or sudden death, 2 s after a goal (`GoalCountdownTime`) and after
-  the puck left the rink. The period break shows who won it, then "AZUL 1 × 0 VERMELHO em períodos".
+  the puck left the rink. The period break shows who won it, then "PERÍODOS: AZUL 1 x 0 VERMELHO".
 - Goals are counted by the puck's trigger hits on a `Goal` (each net's trigger, `owner` = the team
   defending it). `Puck` calls `MatchManager.ScoreGoal(team)`, which owns `GoalsRed` / `GoalsBlue`,
   starts the goal pause during play and raises `GoalScored` (crowd, scoreboard).

@@ -92,7 +92,7 @@ public class PacingTest
         mm.QuitToMenu();
     }
 
-    // Acceptance: the period break banner contains "períodos" (blue first), after a period won on
+    // Acceptance: the period break banner shows the score in periods (blue first), after a period won on
     // time (winner banner, then the periods score) and after a deciding goal (periods score only).
     [UnityTest]
     public IEnumerator PeriodBreakShowsTheScoreInPeriods([Values(false, true)] bool byGoal)
@@ -108,7 +108,7 @@ public class PacingTest
         }
         yield return WaitState(MatchManager.State.PeriodBreak, 6);
         string want = MatchManager.PeriodsText(0, 1);
-        Assert.AreEqual("AZUL 0 × 1 VERMELHO em períodos", want, "blue first");
+        Assert.AreEqual("PERÍODOS: AZUL 0 x 1 VERMELHO", want, "blue first, brand \"x\"");
         float shown = 0, t = 0;
         while (mm.state == MatchManager.State.PeriodBreak && t < 6f)
         {
@@ -117,7 +117,6 @@ public class PacingTest
         }
         Debug.Log($"PROBE periods banner ({(byGoal ? "after a goal" : "on time")}): {string.Join(" | ", banners)}; shown {shown:F2}s of a {t:F2}s break");
         Assert.Contains(want, banners);
-        StringAssert.Contains("períodos", want);
         Assert.GreaterOrEqual(shown, 1.5f, "periods score on screen in the break");
         if (!byGoal) Assert.Contains("VERMELHO VENCE O 1º PERÍODO", banners, "on time: who won it first");
         mm.QuitToMenu();
@@ -143,7 +142,7 @@ public class PacingTest
         yield return WaitState(MatchManager.State.Playing, 5);
         StillAll();
 
-        // Nobody shoots: at 90 s the shots are level (1 × 1), so another round starts by itself.
+        // Nobody shoots: at 90 s the shots are level (1 x 1), so another round starts by itself.
         float t = 0; Time.timeScale = 8f;
         float lowest = mm.clock;
         while (mm.state == MatchManager.State.Playing && t < 100f) { yield return null; t += Time.deltaTime; lowest = Mathf.Min(lowest, mm.clock); }
@@ -155,7 +154,7 @@ public class PacingTest
         Assert.IsTrue(mm.suddenDeath);
         Assert.AreEqual(2, mm.SuddenDeathRounds);
         Assert.AreEqual(MatchManager.SuddenDeathTime, mm.clock, 1e-3f, "another 90 s");
-        Assert.Contains("CHUTES 1 × 1: MAIS 90 s", banners);
+        Assert.Contains("EMPATE NOS CHUTES (1 x 1): MAIS 90 s", banners);
         Assert.AreEqual(0, mm.periodsBlue + mm.periodsRed);
 
         // Round 2: blue gets one more shot; at time blue wins the period on shots.
@@ -164,7 +163,7 @@ public class PacingTest
         mm.SetClock(0.001f);
         yield return WaitState(MatchManager.State.PeriodBreak, 1);
         Assert.AreEqual(1, mm.periodsBlue, "more shots win the period");
-        Assert.Contains("AZUL VENCE NOS CHUTES 2 × 1", banners);
+        Assert.Contains("AZUL VENCE NOS CHUTES A GOL 2 x 1", banners);
         yield return WaitState(MatchManager.State.Countdown, 6);
         Assert.Contains(MatchManager.PeriodsText(1, 0), banners);
         Assert.IsFalse(mm.suddenDeath, "next period is a normal one");
@@ -189,8 +188,195 @@ public class PacingTest
         mm.SetClock(0.001f);
         yield return WaitState(MatchManager.State.PeriodBreak, 1);
         Assert.AreEqual(Team.Red, mm.matchWinner);
-        Assert.AreEqual("VERMELHO VENCE NOS CHUTES 4 × 1", banners.Last());
+        Assert.AreEqual("VERMELHO VENCE NOS CHUTES A GOL 4 x 1", banners.Last());
         yield return WaitState(MatchManager.State.Result, 4);
+        mm.QuitToMenu();
+    }
+
+    // ---- HUD follow-ups (GameUI) ----------------------------------------------------------------
+
+    static GameUI UI => Object.FindAnyObjectByType<GameUI>();
+
+    // (a) The HUD shows sudden death's own 90 s clock, not "∞", and it turns amber under 10 s.
+    [UnityTest]
+    public IEnumerator SuddenDeathHudShowsItsClockAndWarnsUnderTenSeconds()
+    {
+        yield return Load();
+        mm.StartMatch();
+        yield return WaitState(MatchManager.State.Playing, 5);
+        StillAll();
+        mm.SetClock(0.001f);                                       // 0-0: sudden death
+        yield return WaitState(MatchManager.State.Countdown, 1);
+        Assert.IsTrue(mm.suddenDeath);
+        yield return WaitState(MatchManager.State.Playing, 5);
+        StillAll();
+        yield return null;
+        Debug.Log($"PROBE sudden death HUD clock {UI.ClockText}");
+        StringAssert.DoesNotContain("∞", UI.ClockText);
+        Assert.IsTrue(UI.ClockText == "1:30" || UI.ClockText == "1:29", "90 s on the HUD: " + UI.ClockText);
+        Assert.AreEqual(Color.white, UI.ClockColor, "white above 10 s");
+        mm.SetClock(9.5f);
+        yield return null;
+        Assert.AreEqual("0:10", UI.ClockText);
+        Assert.AreEqual(GameUI.ClockWarn, UI.ClockColor, "amber under 10 s in sudden death too");
+        mm.QuitToMenu();
+    }
+
+    // (b) The periods banner fits 90 % of the view's width: 1P at its 110 px size, and per view in 2P.
+    [UnityTest]
+    public IEnumerator PeriodsBannerFitsTheView([Values(GameConfig.Players.One, GameConfig.Players.Two)] GameConfig.Players players)
+    {
+        yield return Load();
+        GameConfig.players = players;
+        mm.StartMatch();
+        yield return WaitState(MatchManager.State.Playing, 5);
+        var ui = UI;
+        mm.RaiseBanner("GOL DO AZUL!", MatchManager.BlueColor);
+        yield return null;
+        int full = players == GameConfig.Players.One ? 110 : 64;
+        Assert.AreEqual(full, ui.BannerFontSize(0), "a short banner keeps its size");
+        mm.RaiseBanner(MatchManager.PeriodsText(1, 0), MatchManager.BlueColor);
+        yield return null;
+        for (int i = 0; i < ui.ViewCount; i++)
+        {
+            Debug.Log($"PROBE periods banner {players} view {i}: {ui.BannerFontSize(i)} px, {ui.BannerWidthOfView(i):P0} of the view");
+            Assert.LessOrEqual(ui.BannerWidthOfView(i), GameUI.BannerFit + 0.005f, $"view {i}: inside 90 % of the view");
+            Assert.LessOrEqual(ui.BannerFontSize(i), full);
+            Assert.GreaterOrEqual(ui.BannerFontSize(i), 24, "still a banner");
+            Assert.AreEqual(MatchManager.PeriodsText(1, 0), ui.BannerTextIn(i));
+        }
+        mm.RaiseBanner("VALENDO!", Color.white);
+        yield return null;
+        Assert.AreEqual(full, ui.BannerFontSize(0), "the next banner is full size again");
+        mm.QuitToMenu();
+    }
+
+    // (c) The periods score stays up 3 s (it is read, not just seen); other banners keep 2 s.
+    [UnityTest]
+    public IEnumerator PeriodsBannerStaysThreeSeconds()
+    {
+        Assert.AreEqual(3f, GameUI.BannerDuration(MatchManager.PeriodsText(1, 0)));
+        Assert.AreEqual(2f, GameUI.BannerDuration("VALENDO!"));
+        Assert.AreEqual(2f, GameUI.BannerDuration("GOL DO AZUL!"));
+        Assert.AreEqual(2f, GameUI.BannerDuration("VERMELHO VENCE O 1º PERÍODO"));
+        yield return Load();
+        mm.StartMatch();
+        yield return WaitState(MatchManager.State.Playing, 5);
+        StillAll();
+        mm.ScoreGoal(Team.Red);
+        yield return WaitState(MatchManager.State.Playing, 6);
+        StillAll();
+        mm.SetClock(0.001f);                                       // red wins period 1 on time
+        yield return WaitState(MatchManager.State.PeriodBreak, 1);
+        var ui = UI;
+        string want = MatchManager.PeriodsText(0, 1);
+        float real = 0;
+        while (ui.BannerTextIn(0) != want && real < 6f) { yield return null; real += Time.unscaledDeltaTime; }
+        Assert.AreEqual(want, ui.BannerTextIn(0), "periods banner up");
+        float up = 0; var during = new HashSet<MatchManager.State>();
+        while (ui.BannerTextIn(0) == want && up < 6f) { during.Add(mm.state); yield return null; up += Time.unscaledDeltaTime; }
+        Debug.Log($"PROBE periods banner up {up:F2}s through {string.Join(",", during)}");
+        Assert.AreEqual(GameUI.PeriodsBannerTime, up, 0.15f, "periods banner: 3 s");
+
+        // VALENDO! when the next period starts: still 2 s.
+        while (ui.BannerTextIn(0) != "VALENDO!" && real < 12f) { yield return null; real += Time.unscaledDeltaTime; }
+        Assert.AreEqual("VALENDO!", ui.BannerTextIn(0));
+        StillAll();
+        up = 0;
+        while (ui.BannerTextIn(0) == "VALENDO!" && up < 6f) { yield return null; up += Time.unscaledDeltaTime; }
+        Assert.AreEqual(GameUI.BannerTime, up, 0.15f, "other banners: 2 s");
+        mm.QuitToMenu();
+    }
+
+    // CTO 1: sudden death shows the shots on goal under the clock, per view; the joiner gets the
+    // host's counts in the snapshot (v3); COMO JOGAR explains the tiebreak.
+    [UnityTest]
+    public IEnumerator SuddenDeathShowsTheShotsOnGoal([Values(GameConfig.Players.One, GameConfig.Players.Two)] GameConfig.Players players)
+    {
+        yield return Load();
+        GameConfig.players = players;
+        mm.StartMatch();
+        yield return WaitState(MatchManager.State.Playing, 5);
+        StillAll();
+        var ui = UI;
+        yield return null;
+        for (int i = 0; i < ui.ViewCount; i++) Assert.AreEqual("", ui.ShotsTextIn(i), "no shots line in a normal period");
+        mm.SetClock(0.001f);                                       // 0-0: sudden death
+        yield return WaitState(MatchManager.State.Countdown, 1);
+        yield return WaitState(MatchManager.State.Playing, 5);
+        StillAll();
+        mm.SetShots(0, 1);                                         // blue's shot on goal
+        yield return null;
+        Assert.AreEqual(players == GameConfig.Players.One ? 1 : 2, ui.ViewCount);
+        for (int i = 0; i < ui.ViewCount; i++)
+        {
+            Debug.Log($"PROBE sudden death shots view {i}: {ui.ShotsTextIn(i)}");
+            StringAssert.Contains("CHUTES A GOL 1 x 0", ui.ShotsTextIn(i), "view " + i);
+        }
+        StringAssert.Contains("chutes a gol", GameUI.HowToText());
+
+        // The joiner: a v3 snapshot carries the host's shots.
+        mm.SetShots(2, 3);
+        var snap = NetSession.SnapshotBytes(mm);
+        NetSession.SetTestRole(NetSession.Role.Client, true);
+        mm.SetRemoteView(true);
+        mm.SetShots(0, 0);
+        NetSession.ApplySnapshot(snap, mm);
+        Assert.AreEqual(3, mm.ShotsBlue); Assert.AreEqual(2, mm.ShotsRed);
+        yield return null;
+        StringAssert.Contains("CHUTES A GOL 3 x 2", ui.ShotsTextIn(0), "joiner's HUD");
+        mm.SetRemoteView(false);
+        NetSession.SetTestRole(NetSession.Role.Offline, false);
+        mm.QuitToMenu();
+    }
+
+    // (e) The result's goals per period mark a period won on shots: level goals, the shots after them.
+    [Test]
+    public void PeriodLineMarksAPeriodWonOnShots()
+    {
+        var goals = new List<(int blue, int red, int shotsBlue, int shotsRed)> { (2, 1, 0, 0), (0, 2, 0, 0), (1, 1, 3, 2) };
+        Assert.AreEqual("Gols por período: 1º 2 x 1  ·  2º 0 x 2  ·  3º 1 x 1 (chutes 3 x 2)", GameUI.PeriodLine(goals));
+        // An online joiner has no shot counts (host-only): no marker.
+        Assert.AreEqual("Gols por período: 1º 1 x 1", GameUI.PeriodLine(new List<(int, int, int, int)> { (1, 1, 0, 0) }));
+    }
+
+    [UnityTest]
+    public IEnumerator ResultMarksAPeriodWonOnShots()
+    {
+        yield return Load(goalsPerPeriod: 1);
+        mm.StartMatch();
+        yield return WaitState(MatchManager.State.Playing, 5);
+        StillAll();
+        mm.ScoreGoal(Team.Red);                                    // red takes period 1 on a goal
+        yield return WaitState(MatchManager.State.PeriodBreak, 6);
+        yield return WaitState(MatchManager.State.Playing, 8);
+        StillAll();
+        mm.SetClock(0.001f);                                       // 0-0: sudden death
+        yield return WaitState(MatchManager.State.Countdown, 1);
+        yield return WaitState(MatchManager.State.Playing, 6);
+        StillAll();
+        mm.SetShots(4, 1);                                         // red 4, blue 1
+        mm.SetClock(0.001f);
+        yield return WaitState(MatchManager.State.Result, 6);
+        yield return null;
+        string line = UI.ResultPeriodsText;
+        Debug.Log("PROBE result periods: " + line);
+        Assert.AreEqual("Gols por período: 1º 0 x 1  ·  2º 0 x 0 (chutes 1 x 4)", line, "blue first, shots after the level goals");
+
+        // CTO 2: only the result panel over the match. No tool chip, no Esc hint, no controls card,
+        // and the scoreboard steps aside so the panel doesn't cut it.
+        var ui = UI;
+        Assert.IsFalse(ui.ChipShown(Team.Red) || ui.ChipShown(Team.Blue), "no tool chip on the result screen");
+        Assert.IsFalse(ui.HudHintShown, "no Esc hint on the result screen");
+        Assert.IsFalse(ui.ControlsCardShown(0) || ui.ControlsCardShown(1), "no controls card");
+        Assert.IsFalse(ui.ScoreboardShown, "the scoreboard is not under the result panel");
+        Assert.IsFalse(ui.BannersOrCountdownVisible);
+        Debug.Log($"PROBE result panel {ui.ResultPanelRect.rect.height:F0} px high");
+        Assert.LessOrEqual(ui.ResultPanelRect.rect.height, 760f, "no empty band at the bottom (was 880)");
+        var title = ui.ResultPanelRect.GetComponentsInChildren<UnityEngine.UI.Text>().First(x => x.text == "VERMELHO VENCE!");
+        Assert.LessOrEqual(title.preferredWidth, 820f, "the title fits the panel");
+        var shotDir = System.Environment.GetEnvironmentVariable("H_SHOT_DIR");
+        if (shotDir != null) GoalMomentShotsTest.Shot("result_on_shots_2p", shotDir);
         mm.QuitToMenu();
     }
 
@@ -224,7 +410,7 @@ public class PacingTest
         StillAll();
         float t = 0; while (t < 4f) { yield return null; t += Time.deltaTime; }
         GoalMomentShotsTest.Shot("g16_sudden_death_" + tag, dir);
-        mm.SetClock(0.001f);                                       // 0 × 0 shots: another 90 s
+        mm.SetClock(0.001f);                                       // 0 x 0 shots: another 90 s
         yield return null; yield return null;
         while (mm.stateTime < 0.5f) yield return null;
         GoalMomentShotsTest.Shot("g16_sudden_death_level_shots_" + tag, dir);
