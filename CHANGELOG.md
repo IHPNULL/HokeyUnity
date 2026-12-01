@@ -1,5 +1,49 @@
 # Changelog
 
+## v1.5.0: PUCKBOTS, game feel, split screen, options
+
+Online play is not compatible with v1.4.x: both players need v1.5.0.
+
+### Match
+- **Every goal gets its goal pause.** Goals that decide a period hold longer, and the horn and
+  buzzer no longer overlap. The "MORTE SÚBITA!" banner now shows.
+- **The puck stays in the net** during the goal pause, with a paper-confetti burst in the scorer's
+  colour and a flash on the goal frame. It goes back to the spot at the face-off.
+- **Puck out of the rink:** a short "DISCO FORA" note and a face-off instead of a silent reset.
+- Your own AI teammates play at least at Médio.
+
+### Fixes (QA report)
+- A puck that slides into the net after the buzzer, during a pause or on the result screen no
+  longer changes the score.
+- A boosting robot stops when play stops, instead of charging on through a goal or the buzzer.
+- Online: if the joiner's keys stop arriving for half a second, their robot lets go instead of
+  driving on the last keys.
+
+### Controls and camera
+- **Smooth chase camera:** it follows with damping, hits twist the robot and not the view, a
+  robot switch blends (long switches cut), and the camera pulls in instead of clipping into the
+  boards or other robots. It turns toward the net on a goal, with an optional screen shake.
+- **Finer aiming:** a quick tap turns a little; holding the key ramps up to full turn speed.
+- Reverse while moving forward brakes harder than letting go.
+- In 2x2 and 3x3, a team-coloured marker shows the robot you drive, and robots carry their number.
+- A Chutador kick that misses has a short cooldown and a miss sound.
+
+### Menus and HUD
+- The title reads **PUCKBOTS**.
+- Menus work with the arrow keys and WASD, and the selected button is clearly marked.
+- Robot select shows each robot's description; passive tools are marked "passiva".
+- HUD tool chip: name, cooldown, PRONTO flash when ready, and the claw's held-puck state.
+- HUD team order matches the arena scoreboard.
+- **New OPÇÕES screen** (title and pause): master, music and effects volume and screen shake,
+  saved between launches.
+- **Split screen:** each view has its own banners, and nothing sits on the split line.
+
+### Online
+- **Leave a match:** Esc opens a menu over the running game with SAIR DA PARTIDA (the match
+  keeps going for the other player). Why a session ended is shown on the title.
+- The joiner can switch robots, sees the tool cooldowns, and hears kick misses and claw grabs.
+- The host's switch keys only ever switch the host's own team.
+
 ## v1.4.1: hotfix
 
 ### Fixes
