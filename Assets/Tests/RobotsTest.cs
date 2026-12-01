@@ -250,9 +250,10 @@ public class RobotsTest
         Debug.Log($"PROBE wheels: rolled {a1 - a0:F0} deg in 0.5 s at 800");
         Assert.Greater(Mathf.Abs(a1 - a0), 300f, "wheels spin with speed");
 
-        // Hard stop: the body dives forward.
+        // Hard stop: the body dives forward. Wait on game time, not on frames: batch mode renders a
+        // frame in under 1 ms, so 20 frames used to end before a single physics step saw the stop.
         float maxPitch = 0;
-        for (int i = 0; i < 20; i++) { rb.linearVelocity = Vector3.zero; yield return null; maxPitch = Mathf.Max(maxPitch, fx.Tilt.x); }
+        for (float t = 0; t < 0.4f; t += Time.deltaTime) { rb.linearVelocity = Vector3.zero; yield return null; maxPitch = Mathf.Max(maxPitch, fx.Tilt.x); }
         Debug.Log($"PROBE tilt: nose dive {maxPitch:F1} deg on a hard stop");
         Assert.Greater(maxPitch, 2f, "body tilts on braking");
     }
@@ -269,8 +270,10 @@ public class RobotsTest
         brb.position = new Vector3(634, brb.position.y, 160);
         yield return new WaitForFixedUpdate();
         brb.linearVelocity = new Vector3(0, 0, 1600);
+        // Up to 0.6 s of game time (not a frame count: batch mode frames take under 1 ms, and 40 of
+        // them ended with the robots still 200 units apart).
         int sparks = 0;
-        for (int i = 0; i < 40 && sparks == 0; i++) { yield return null; sparks = FxPool.SparkCount; }
+        for (float t = 0; t < 0.6f && sparks == 0; t += Time.deltaTime) { yield return null; sparks = FxPool.SparkCount; }
         Debug.Log("PROBE sparks: " + sparks);
         Assert.Greater(sparks, 0, "robot crash throws sparks");
 
