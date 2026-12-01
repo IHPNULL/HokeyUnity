@@ -411,10 +411,12 @@ public class MatchManager : MonoBehaviour
     void Update()
     {
         if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.P)) TogglePause();
-        if (state == State.Playing || state == State.Countdown)
+        // Switch keys. The online joiner's keys go to the host as a request (NetSession.RequestSwitch);
+        // online the host's keys only ever switch blue; nothing under the online menu overlay.
+        if ((state == State.Playing || state == State.Countdown) && !NetSession.IsClient && !OverlayOpen)
         {
             if (Input.GetKeyDown(KeyCode.Tab) || Input.GetKeyDown(KeyCode.LeftShift)) SwitchRobot(Team.Blue);
-            if (Input.GetKeyDown(KeyCode.RightShift)) SwitchRobot(GameConfig.players == GameConfig.Players.One ? Team.Blue : Team.Red);
+            if (Input.GetKeyDown(KeyCode.RightShift)) SwitchRobot(GameConfig.players == GameConfig.Players.One || NetSession.Online ? Team.Blue : Team.Red);
         }
         float dt = Time.unscaledDeltaTime;
         if (NetSession.IsClient && remoteView) { SmoothRemote(); if (state != State.Menu) return; }
@@ -617,7 +619,17 @@ public class MatchManager : MonoBehaviour
 
     bool remoteView;
     readonly Vector3[] netPos = new Vector3[7]; readonly Quaternion[] netRot = new Quaternion[7];
+    // Impact spin in each robot's heading: the latest from the host, and eased with the same rate as
+    // the pose, so the camera (RobotCameraRig) takes out exactly the spin the shown pose has.
+    readonly float[] netImpactYaw = new float[6], shownImpactYaw = new float[6];
     bool netHasPose;
+
+    // Joiner: the impact spin in this robot's shown heading (0 if it isn't one of the six).
+    public float RemoteImpactYaw(Transform robot)
+    {
+        for (int i = 0; i < 6; i++) if (teams[i / 3][i % 3].transform == robot) return shownImpactYaw[i];
+        return 0f;
+    }
 
     // Joiner: robots and puck stop simulating and follow the host.
     public void SetRemoteView(bool on)
@@ -641,6 +653,9 @@ public class MatchManager : MonoBehaviour
                          int hr, int hb, NetSession.RobotState[] robots, Vector3 puckPos, Quaternion puckRot)
     {
         bool camChange = hr != human[0] || hb != human[1];
+        // A switch on the host: the marker pulses and the chip names the robot here too (N6).
+        if (netHasPose && hr != human[0] && hr >= 0) switchedAt[0] = Time.unscaledTime;
+        if (netHasPose && hb != human[1] && hb >= 0) switchedAt[1] = Time.unscaledTime;
         human[0] = hr; human[1] = hb;
         clock = clk; period = per; periodsRed = pr; periodsBlue = pb; suddenDeath = sudden; matchWinner = winner;
         SetScore(gr, gb);
@@ -651,7 +666,12 @@ public class MatchManager : MonoBehaviour
             var r = teams[i / 3][i % 3];
             if (r.activeSelf != robots[i].active) r.SetActive(robots[i].active);
             netPos[i] = robots[i].pos; netRot[i] = robots[i].rot;
-            if (r.TryGetComponent(out RobotTools tl) && tl.flames != null) foreach (var f in tl.flames) if (f) f.gameObject.SetActive(robots[i].boost);
+            if (r.TryGetComponent(out RobotTools tl))
+            {
+                if (tl.flames != null) foreach (var f in tl.flames) if (f) f.gameObject.SetActive(robots[i].boost);
+                tl.SetNetState(robots[i].cooldown, robots[i].holding);   // the HUD chip reads these
+            }
+            netImpactYaw[i] = robots[i].impactYaw;
         }
         netPos[6] = puckPos; netRot[6] = puckRot;
         if (!netHasPose) { netHasPose = true; SmoothRemote(1f); }
@@ -667,6 +687,7 @@ public class MatchManager : MonoBehaviour
         {
             var tr = i < 6 ? teams[i / 3][i % 3].transform : puckGo.transform;
             tr.SetPositionAndRotation(Vector3.Lerp(tr.position, netPos[i], k), Quaternion.Slerp(tr.rotation, netRot[i], k));
+            if (i < 6) shownImpactYaw[i] = Mathf.Lerp(shownImpactYaw[i], netImpactYaw[i], k);
         }
     }
 }
