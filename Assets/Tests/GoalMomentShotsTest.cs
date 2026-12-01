@@ -16,7 +16,7 @@ public class GoalMomentShotsTest
     static string Dir => System.Environment.GetEnvironmentVariable("PROBE_DIR");
     MatchManager mm;
 
-    static void Shot(string name)
+    internal static void Shot(string name, string dir = null)
     {
         const int w = 1600, h = 900;
         var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32) { antiAliasing = 4 };
@@ -43,7 +43,7 @@ public class GoalMomentShotsTest
         }
         var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
         tex.SetPixels(game); tex.Apply();
-        System.IO.File.WriteAllBytes(System.IO.Path.Combine(Dir, name + ".png"), tex.EncodeToPNG());
+        System.IO.File.WriteAllBytes(System.IO.Path.Combine(dir ?? Dir, name + ".png"), tex.EncodeToPNG());
         Object.Destroy(tex); rt.Release(); Object.Destroy(rt);
     }
 

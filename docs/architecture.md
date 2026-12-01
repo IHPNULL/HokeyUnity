@@ -121,13 +121,24 @@ Manager axes, `UI Horizontal` and `UI Vertical`, because `Horizontal` and `Verti
 robots. `SelectionRing` shows an outline on the focused button. Online, Esc opens the pause panel
 as a menu over the running match (`MatchManager.OverlayOpen`), so time doesn't stop for the other
 player. When the other player leaves, the menu opens on the online screen and shows the reason
-(`NetSession.LastDropReason`).
+(`NetSession.LastDropReason`). Tab and Shift don't switch robots while that overlay is open
+(`MatchManager.SwitchKeysLive`).
+
+In 2 Player split screen each view gets its own banner and countdown, inside that view's upper
+part, and the scoreboard sits smaller on the split line. The top view's tool chip is in its
+top-left corner, so nothing but the scoreboard touches the split line.
+
+`OPÇÕES` (from the title and the pause menu) sets the master, music and effects volumes and the
+goal camera shake. `Settings` saves them with `PlayerPrefs` on every change and loads them before
+the first scene. Esc on `OPÇÕES` goes back (`MatchManager.PauseKeyTaken` keeps it from also
+unpausing).
 
 ## Audio
 
 Sound effects are synthesized at startup, with no audio files. `GameSfx` makes the horn, buzzer and
 beeps, `ImpactSound` makes metal hits, and `CrowdSpawner` makes the crowd murmur and roar. Music
-comes from the scene's `Audio Source`.
+comes from the scene's `Audio Source`. `AudioListener.volume` is the master volume; `Settings.Music`
+scales the music source and `Settings.Effects` scales the other three.
 
 ## Tests (`Assets/Tests`)
 
@@ -142,4 +153,5 @@ comes from the scene's `Audio Source`.
 | `CrowdTest` | Crowd fills the stands and cheers for the scorer |
 | `NetTest` | Hosting opens the port, online screen, a bad IP is refused |
 | `UITest` | Menu axes and focus ring, title name, robot select tool lines, HUD tool chip and team order, online pause menu, leaving and drop reasons |
+| `ScreensTest` | 2P banners, countdowns and chips inside their own view and off the split line, saved settings, `OPÇÕES` back paths, the online overlay note and no switching under it |
 | `InputBackendTest` | The legacy Input Manager is enabled (will change with the new Input System) |
