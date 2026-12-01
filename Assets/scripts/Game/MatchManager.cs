@@ -5,6 +5,9 @@ using UnityEngine;
 // GameConfig.goalsPerPeriod; the team with more goals wins it, a tie goes to sudden death.
 // The first team to win 2 periods wins the match. The puck reports goals with ScoreGoal;
 // GoalsRed / GoalsBlue hold the current period's goals.
+// The pieces a match uses live in their own classes (Game/Match): TeamRoster (robots, who drives,
+// AI roles), PlayerMarkers, MatchCameras, ArenaLayout (rink size), MatchMusic and RemoteView
+// (online joiner). This class runs the flow and keeps the public API the UI, net and tests use.
 public class MatchManager : MonoBehaviour
 {
     public enum State { Menu, Countdown, Playing, GoalPause, PeriodBreak, Paused, Result }
@@ -31,25 +34,20 @@ public class MatchManager : MonoBehaviour
     public static readonly Color RedColor = new Color(0.95f, 0.30f, 0.30f), BlueColor = new Color(0.30f, 0.58f, 1f);
 
     SceneRefs refs;
-    GameObject jogando, red, blue, puckGo;
-    Camera redCam, blueCam, menuCam;
-    Rect redRect, blueRect;
-    AIRobotInput ai;
-    Vector3 redStart, blueStart; Quaternion redRot, blueRot;
+    GameObject jogando, puckGo;
+    TeamRoster roster;
+    PlayerMarkers markers;
+    MatchCameras cams;
+    ArenaLayout layout;
+    MatchMusic music;
+    RemoteView remote;
 
-    // 3x3: robots [0] are the scene's robots, [1] and [2] are copies. human[t] = index the
-    // team's player drives (-1 = all AI, e.g. red in 1 Player).
-    readonly GameObject[][] teams = new GameObject[2][];
-    readonly int[] human = new int[2], attacker = { -1, -1 };
-    Transform arena, placar; Vector3 placarPos; Light[] floods; Vector3[] floodPos;
-    public int RobotsPerTeam => GameConfig.RobotsPerTeam;
-    public GameObject[] TeamRobots(Team t) => teams[(int)t];
-    public int HumanIndex(Team t) => human[(int)t];
+    public int RobotsPerTeam => TeamRoster.PerTeam;
+    public GameObject[] TeamRobots(Team t) => roster.Robots(t);
+    public int HumanIndex(Team t) => roster.Human((int)t);
     public GameObject Puck => puckGo;
     public void RaiseBanner(string text, Color c) => Banner?.Invoke(text, c);
     State beforePause;
-    float menuAngle;
-    AudioSource music; float musicVolume = 0.7f;
     int lastBeep;
 
     // A face-off after the puck left the rink is quicker than the one that starts a period or follows a goal.
@@ -75,98 +73,37 @@ public class MatchManager : MonoBehaviour
         if (!refs) throw new Exception("MatchManager: no SceneRefs in the scene (add one to 'Game' and run Puckbots > Wire Scene References)");
         refs.Require();
         jogando = refs.arenaRoot.gameObject;
-        red = refs.redRobot; blue = refs.blueRobot; puckGo = refs.puck.gameObject;
-        redCam = red.GetComponentInChildren<Camera>(true); blueCam = blue.GetComponentInChildren<Camera>(true);
-        redRect = redCam.rect; blueRect = blueCam.rect;
-        redStart = red.transform.position; redRot = red.transform.rotation;
-        blueStart = blue.transform.position; blueRot = blue.transform.rotation;
-        menuCam = refs.menuCamera;
-        if (!red.TryGetComponent(out ai)) ai = red.AddComponent<AIRobotInput>();
-        ai.puck = puckGo.transform;
-        ai.enabled = false;
-        arena = refs.arena;
+        puckGo = refs.puck.gameObject;
+        cams = new MatchCameras(refs.menuCamera, refs.redRobot, refs.blueRobot);
         puckGo.transform.SetParent(jogando.transform, true);   // the rink stretches in 3x3, the puck doesn't
-        if (refs.scoreboard) { placar = refs.scoreboard; placarPos = placar.position; }
-        var lights = refs.lighting;
-        floods = lights ? System.Array.FindAll(lights.GetComponentsInChildren<Light>(true), l => l.type == LightType.Spot) : new Light[0];
-        floodPos = System.Array.ConvertAll(floods, l => l.transform.position);
-        teams[0] = new[] { red, Clone(red, 2), Clone(red, 3) };
-        teams[1] = new[] { blue, Clone(blue, 2), Clone(blue, 3) };
-        for (int t = 0; t < 2; t++) markers[t] = MakeMarker(t);
+        layout = new ArenaLayout(refs);
+        roster = new TeamRoster(refs.redRobot, refs.blueRobot, puckGo.transform);
+        markers = new PlayerMarkers(transform);
+        remote = new RemoteView(roster, puckGo);
         AudioListener.volume = GameConfig.volume;
-        Rink.Scale = Vector2.one;               // arena decorations are built at the scene's size
-        if (arena) arena.localScale = Vector3.one;
-        SetupRealSizeGoals();
+        layout.Setup();
         ArenaTheme.Apply(GameConfig.arena);
         ApplyFormat();
         GameSfx.Init(gameObject);
         global::Puck.OutOfPlay += OnPuckOut;
-        music = refs.music;
-        if (music) { music.loop = true; musicVolume = music.volume; if (!music.isPlaying) music.Play(); }
+        music = new MatchMusic(refs.music);
         Settings.Changed += ApplyMusicVolume;
         EnterMenu();
     }
 
     void OnDestroy() { Settings.Changed -= ApplyMusicVolume; global::Puck.OutOfPlay -= OnPuckOut; if (Instance == this) Instance = null; RobotMotor.Frozen = false; Time.timeScale = 1f; }
 
-    static GameObject Clone(GameObject src, int n)
-    {
-        var c = Instantiate(src, src.transform.parent);
-        c.name = src.name + " " + n;
-        c.SetActive(false);
-        return c;
-    }
-
     // 1x1, 2x2 or 3x3 robots a side, always on the big rink. Called on start, from the setup screen and per match.
     public void ApplyFormat()
     {
-        Rink.Scale = Rink.BigScale;
-        if (arena) arena.localScale = new Vector3(Rink.Scale.x, 1f, Rink.Scale.y);
-        Rink.ApplyKeeps();
-        RinkBuilder.Rebuild();
-        // Scoreboard: hung from the roof above the far boards, facing the rink (no room for its pole).
-        if (placar)
-        {
-            placar.gameObject.SetActive(true);
-            var sb = placar.GetComponent<ScoreboardDisplay>();
-            var hang = new Vector3(Rink.Center.x, ScoreboardDisplay.HangHeight, Rink.MaxZ + ScoreboardDisplay.HangOutside);
-            if (sb) sb.HangAt(hang); else placar.position = placarPos;
-        }
-        for (int i = 0; i < floods.Length; i++) { var f = floodPos[i]; floods[i].transform.position = Rink.W(f.x, f.z, f.y); }
-        for (int t = 0; t < 2; t++)
-            for (int i = 1; i < 3; i++) teams[t][i].SetActive(i < RobotsPerTeam);
+        layout.Apply();
+        roster.ApplyFormat();
         ApplyLoadouts();
-        ResetRobots(); ResetPuck();
-    }
-
-    // Goals keep their real size on the stretched rink: each scoring trigger moves under its goal
-    // model, and the models undo the stretch. Board pieces fill the gap the stretched end-board
-    // opening leaves beside a goal.
-    void SetupRealSizeGoals()
-    {
-        foreach (var (vis, trig) in new[] { (refs.redGoalVisual, refs.redGoal.transform), (refs.blueGoalVisual, refs.blueGoal.transform) })
-        {
-            trig.SetParent(vis, true);
-            Rink.KeepSize(vis);
-        }
-        // Rounded boards and floor, generated per rink size (the scene's stretched boards and
-        // square floor are retired; the floor plane keeps only its collider).
-        var boards = refs.boards; var plane = refs.floor;
-        var boardsCol = boards.GetComponent<Collider>();
-        RinkBuilder.Setup(jogando.transform, plane.sharedMaterial, boards.sharedMaterial, boardsCol.sharedMaterial);
-        boards.enabled = false; boardsCol.enabled = false;
-        plane.enabled = false;
+        roster.ResetPositions(); ResetPuck();
     }
 
     // Robot picks (GameConfig.blueRobots / redRobots) -> stats, size and tool on each robot.
-    public void ApplyLoadouts()
-    {
-        for (int t = 0; t < 2; t++)
-        {
-            var ids = GameConfig.Robots(t == 1);
-            for (int i = 0; i < 3; i++) RobotLoadout.Apply(teams[t][i], RobotCatalog.Get(ids[i]), i);
-        }
-    }
+    public void ApplyLoadouts() => roster.ApplyLoadouts();
 
     // ---- flow -------------------------------------------------------------------------------
 
@@ -174,12 +111,12 @@ public class MatchManager : MonoBehaviour
     {
         Time.timeScale = 1f;
         jogando.SetActive(true);              // the arena (and crowd) is the menu backdrop
-        ResetRobots(); ResetPuck();
+        roster.ResetPositions(); ResetPuck();
         ResetScore();
         pendingWinner = null;
         RobotMotor.Frozen = true;
-        foreach (var tm in teams) foreach (var r in tm) if (r.TryGetComponent(out AIRobotInput a)) a.enabled = false;
-        SetCameras(menu: true);
+        roster.DisableAi();
+        cams.Set(menu: true, roster);
         SetState(State.Menu);
         if (NetSession.IsHost && NetSession.Instance) NetSession.Instance.SendConfig();
     }
@@ -196,21 +133,8 @@ public class MatchManager : MonoBehaviour
 
         ApplyFormat();
         if (NetSession.IsClient) return;   // the host runs the match
-        bool onePlayer = GameConfig.players == GameConfig.Players.One && !NetSession.Online;
-        human[0] = onePlayer ? -1 : 0; human[1] = 0;
-        attacker[0] = attacker[1] = -1;
-        // Difficulty is for the opponent: a player's own AI teammates are at least Médio.
-        var diff = GameConfig.difficulty;
-        var mates = diff < GameConfig.Difficulty.Medium ? GameConfig.Difficulty.Medium : diff;
-        for (int t = 0; t < 2; t++)
-            for (int i = 0; i < 3; i++)
-            {
-                var r = teams[t][i];
-                var a = Ai(r); a.puck = puckGo.transform; a.blueTeam = t == 1; a.role = AIRobotInput.Role.Attack;
-                a.SetDifficulty(human[t] >= 0 ? mates : diff);
-            }
-        for (int t = 0; t < 2; t++) Control(t, human[t]);
-        SetCameras(menu: false);
+        roster.Setup(onePlayer: GameConfig.players == GameConfig.Players.One && !NetSession.Online);
+        cams.Set(menu: false, roster);
 
         periodsRed = periodsBlue = 0; period = 0; matchWinner = null;
         NextPeriod();
@@ -228,7 +152,7 @@ public class MatchManager : MonoBehaviour
 
     void Kickoff(float countdown = CountdownTime)
     {
-        ResetRobots(); ResetPuck();
+        roster.ResetPositions(); ResetPuck();
         RobotMotor.Frozen = true;
         CountdownLength = countdown;
         NetSession.SendEvent(NetSession.Ev.Faceoff, v: countdown);
@@ -248,134 +172,31 @@ public class MatchManager : MonoBehaviour
     // Online joiner: the host's countdown length.
     public void NetCountdown(float seconds) { if (seconds > 0f) CountdownLength = seconds; }
 
-    AIRobotInput Ai(GameObject r) => r.TryGetComponent(out AIRobotInput a) ? a : r.AddComponent<AIRobotInput>();
-
-    IRobotInput Keys(int t)
-    {
-        if (NetSession.IsHost && t == 0 && NetSession.Instance) return NetSession.Instance.Remote;   // the joiner
-        if (GameConfig.players == GameConfig.Players.One || NetSession.Online)
-            return new KeyboardRobotInput(new[] { "Horizontal", "Horizontal2" }, new[] { "Vertical", "Vertical2" }, new[] { KeyCode.Space, KeyCode.Return, KeyCode.KeypadEnter });
-        var m = teams[t][0].GetComponent<RobotMotor>();
-        // Tool key: blue Space, red Enter (Mac keyboards have no right Ctrl).
-        var keys = t == 1 ? new[] { KeyCode.Space } : new[] { KeyCode.Return, KeyCode.KeypadEnter, KeyCode.RightControl };
-        return new KeyboardRobotInput(new[] { m.horizontal }, new[] { m.vertical }, keys);
-    }
-
-    // Team t's player takes robot h (-1 = none); every other active robot of the team is AI.
-    void Control(int t, int h)
-    {
-        human[t] = h;
-        for (int i = 0; i < RobotsPerTeam; i++)
-        {
-            var r = teams[t][i]; var m = r.GetComponent<RobotMotor>(); var a = Ai(r);
-            bool me = i == h;
-            a.enabled = !me;
-            m.input = me ? Keys(t) : a;
-        }
-    }
-
     // 3x3: Tab (blue) / right Shift (red) hands the player the teammate nearest the puck.
     public void SwitchRobot(Team team)
     {
-        int t = (int)team;
-        if (RobotsPerTeam < 2 || human[t] < 0) return;
-        int prev = human[t], best = prev; float bd = float.MaxValue;
-        for (int i = 0; i < RobotsPerTeam; i++)
-        {
-            if (i == human[t]) continue;
-            float d = Vector3.Distance(teams[t][i].transform.position, puckGo.transform.position);
-            if (d < bd) { bd = d; best = i; }
-        }
-        Control(t, best);
-        if (attacker[t] == best) attacker[t] = -1;
-        SetCameras(menu: false);
+        if (RobotsPerTeam < 2 || roster.Human((int)team) < 0) return;
+        bool changed = roster.SwitchToNearest((int)team);
+        cams.Set(menu: false, roster);
         // Local only: the marker pulses and that player's tool chip reads "ROBÔ n" for a moment
         // (no shared banner, nothing sent to the online peer).
-        if (best != prev) switchedAt[t] = Time.unscaledTime;
+        if (changed) markers.Switched((int)team);
     }
 
-    // ---- player marker (2x2 / 3x3) -----------------------------------------------------------
-    // A team-coloured arrow hovering over the robot each player drives (also on the online joiner,
-    // which gets human[] from the snapshots). It pulses a little for 0.5 s after a switch. Each
-    // team's marker has its own layer, and that team's cameras cull it: the player never sees their
-    // own marker, only the other split-screen view does.
-    readonly Transform[] markers = new Transform[2];
-    readonly float[] switchedAt = { -10f, -10f };
-    public Transform PlayerMarker(Team t) => markers[(int)t];
-    public static int MarkerLayer(Team t) { int l = LayerMask.NameToLayer(t == Team.Blue ? "Marker Blue" : "Marker Red"); return l >= 0 ? l : 0; }
-    public float SwitchedAt(Team t) => switchedAt[(int)t];   // the HUD chip shows "ROBÔ n" for a moment
-
-    Transform MakeMarker(int t)
-    {
-        var mesh = RobotParts.M("player marker", f =>
-        {
-            var tip = Vector3.zero; var c = new Vector3(0, 0.6f, 0);
-            var q = new[] { new Vector3(-0.5f, 1f, -0.5f), new Vector3(0.5f, 1f, -0.5f), new Vector3(0.5f, 1f, 0.5f), new Vector3(-0.5f, 1f, 0.5f) };
-            for (int i = 0; i < 4; i++) f.Poly(c, tip, q[i], q[(i + 1) % 4]);
-            f.Poly(c, q);
-        });
-        var col = t == 1 ? BlueColor : RedColor;
-        var go = new GameObject("Player Marker", typeof(MeshFilter), typeof(MeshRenderer));
-        go.layer = MarkerLayer((Team)t);
-        go.transform.SetParent(transform, false);
-        go.GetComponent<MeshFilter>().sharedMesh = mesh;
-        var mr = go.GetComponent<MeshRenderer>();
-        mr.sharedMaterial = RobotLoadout.Mat(col, 0f, 0.5f, col * 2.5f);
-        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        go.SetActive(false);
-        return go.transform;
-    }
+    // ---- player marker (2x2 / 3x3), see PlayerMarkers -----------------------------------------
+    public Transform PlayerMarker(Team t) => markers.Marker(t);
+    public static int MarkerLayer(Team t) => PlayerMarkers.Layer(t);
+    public float SwitchedAt(Team t) => markers.SwitchedAt(t);   // the HUD chip shows "ROBÔ n" for a moment
 
     void LateUpdate()
     {
-        bool show = state != State.Menu && state != State.Result && RobotsPerTeam >= 2;
-        for (int t = 0; t < 2; t++)
-        {
-            var mk = markers[t]; if (!mk) continue;
-            int h = human[t];
-            var r = show && h >= 0 && h < RobotsPerTeam ? teams[t][h] : null;
-            bool on = r && r.activeInHierarchy;
-            if (mk.gameObject.activeSelf != on) mk.gameObject.SetActive(on);
-            if (!on) continue;
-            float size = Mathf.Abs(r.transform.lossyScale.x);   // 100 per chassis unit
-            float pulse = 1f + 0.25f * Mathf.Clamp01(1f - (Time.unscaledTime - switchedAt[t]) / 0.5f);
-            mk.SetPositionAndRotation(r.transform.position + Vector3.up * (size * (0.9f + 0.05f * Mathf.Sin(Time.unscaledTime * 4f))),
-                                      Quaternion.Euler(0, Time.unscaledTime * 90f, 0));
-            mk.localScale = new Vector3(0.5f, 0.6f, 0.5f) * size * pulse;
-        }
-    }
-
-    // 3x3 roles: the AI nearest the puck attacks (unless the player is nearer), the AI nearest
-    // our net defends, the last one supports. A little hysteresis stops the roles flickering.
-    void AssignRoles(int t)
-    {
-        int n = RobotsPerTeam; if (n < 2) return;
-        Vector3 p = puckGo.transform.position; p.y = 0;
-        Vector3 own = t == 1 ? Rink.BlueGoal : Rink.RedGoal;
-        float D(int i) { var q = teams[t][i].transform.position; q.y = 0; return Vector3.Distance(q, p); }
-        int near = 0; for (int i = 1; i < n; i++) if (D(i) < D(near)) near = i;
-        int cur = attacker[t];
-        if (cur < 0 || cur == human[t] || D(near) < D(cur) - 120f) cur = near;
-        if (cur == human[t]) cur = -1;
-        attacker[t] = cur;
-        int defender = -1; float dd = float.MaxValue;
-        for (int i = 0; i < n; i++)
-        {
-            if (i == cur || i == human[t]) continue;
-            float d = Vector3.Distance(teams[t][i].transform.position, own);
-            if (d < dd) { dd = d; defender = i; }
-        }
-        for (int i = 0; i < n; i++)
-        {
-            if (i == human[t]) continue;
-            Ai(teams[t][i]).role = i == cur ? AIRobotInput.Role.Attack : i == defender ? AIRobotInput.Role.Defend : AIRobotInput.Role.Support;
-        }
+        markers.Follow(show: state != State.Menu && state != State.Result && RobotsPerTeam >= 2, roster);
     }
 
     void FixedUpdate()
     {
         if (state != State.Playing && state != State.Countdown) return;
-        AssignRoles(0); AssignRoles(1);
+        roster.AssignRoles(0); roster.AssignRoles(1);
     }
 
     // Online the game can't stop for the other player: Esc opens the pause menu as an overlay
@@ -425,22 +246,13 @@ public class MatchManager : MonoBehaviour
             if (Input.GetKeyDown(KeyCode.RightShift)) SwitchRobot(GameConfig.players == GameConfig.Players.One || NetSession.Online ? Team.Blue : Team.Red);
         }
         float dt = Time.unscaledDeltaTime;
-        if (NetSession.IsClient && remoteView) { SmoothRemote(); if (state != State.Menu) return; }
+        if (NetSession.IsClient && remote.On) { remote.Smooth(); if (state != State.Menu) return; }
         if (state != State.Paused) stateTime += Time.deltaTime;
 
         switch (state)
         {
             case State.Menu:
-                if (menuCam)
-                {
-                    // Slow pendulum over the far side and both ends (the scoreboard pole stands on the near side).
-                    menuAngle += dt;
-                    float a = 180f + 105f * Mathf.Sin(menuAngle * 0.07f);
-                    var c = Rink.Center + Vector3.up * 10f;
-                    var off = Quaternion.Euler(0, a, 0) * new Vector3(0, 0, -900f * Mathf.Max(Rink.Scale.x, Rink.Scale.y));
-                    menuCam.transform.position = c + off + Vector3.up * 820f;
-                    menuCam.transform.LookAt(c + Vector3.up * 40f);
-                }
+                cams.OrbitMenu(dt);
                 break;
 
             case State.Countdown:
@@ -555,158 +367,44 @@ public class MatchManager : MonoBehaviour
     void SetState(State s, bool keepTime = false)
     {
         state = s;
-        if (music)
-        {
-            bool calm = s == State.Menu || s == State.Result;
-            ApplyMusicVolume();
-            // Menu track in the menus, the match track while playing (free Asset Store music).
-            var bank = SoundBank.Get();
-            var want = bank ? (calm ? bank.menuMusic : bank.matchMusic) : null;
-            if (want && music.clip != want && s != State.Paused) { music.clip = want; music.Play(); }
-        }
+        music.OnState(s);
         if (s == State.Countdown) lastBeep = 0;
         if (!keepTime) stateTime = 0f;
         StateChanged?.Invoke();
     }
 
-    // Quieter under play; OPÇÕES Música scales both.
-    void ApplyMusicVolume()
-    {
-        if (!music) return;
-        bool calm = state == State.Menu || state == State.Result;
-        music.volume = (calm ? musicVolume : musicVolume * 0.45f) * Settings.Music;
-    }
-
-    // Kickoff spots in 1x1 coordinates (mapped onto the rink with Rink.W): [0] center forward, wings behind.
-    static readonly Vector2[] RedSpots3 = { new Vector2(1343f, 400f), new Vector2(1470f, 160f), new Vector2(1470f, 640f) };
-    static readonly Vector2[] RedSpots2 = { new Vector2(1343f, 270f), new Vector2(1343f, 530f) };
-
-    void ResetRobots()
-    {
-        if (teams[0] == null) { Place(red, redStart, redRot); Place(blue, blueStart, blueRot); return; }
-        var spots = RobotsPerTeam == 3 ? RedSpots3 : RobotsPerTeam == 2 ? RedSpots2 : null;
-        for (int i = 0; i < RobotsPerTeam; i++)
-        {
-            Vector3 rp = Rink.W(redStart.x, redStart.z, redStart.y), bp = Rink.W(blueStart.x, blueStart.z, blueStart.y);
-            if (spots != null)
-            {
-                var s = spots[i];
-                rp = Rink.W(s.x, s.y, redStart.y);
-                bp = Rink.W(2f * Rink.Center.x - s.x, 2f * Rink.Center.z - s.y, blueStart.y);
-            }
-            Place(teams[0][i], rp, redRot); Place(teams[1][i], bp, blueRot);
-        }
-    }
-
-    static void Place(GameObject g, Vector3 pos, Quaternion rot)
-    {
-        var rb = g.GetComponent<Rigidbody>();
-        if (rb && !rb.isKinematic) { rb.linearVelocity = Vector3.zero; rb.angularVelocity = Vector3.zero; }
-        if (rb) { rb.position = pos; rb.rotation = rot; }
-        g.transform.SetPositionAndRotation(pos, rot);
-    }
+    void ApplyMusicVolume() => music.ApplyVolume(state);
 
     void ResetPuck()
     {
         var pos = global::Puck.originalPos != Vector3.zero ? global::Puck.originalPos : new Vector3(668.3125f, 67.53125f, 390.6067f);
-        Place(puckGo, pos, puckGo.transform.rotation);
+        TeamRoster.Place(puckGo, pos, puckGo.transform.rotation);
         if (puckGo.TryGetComponent(out global::Puck pk)) pk.Rearm();   // out of the net, scoring again
     }
 
-    // Each robot carries its own chase camera; the ones of the robots the players drive are on.
-    void SetCameras(bool menu)
-    {
-        if (menuCam) menuCam.gameObject.SetActive(menu);
-        bool online = NetSession.Online;
-        bool one = GameConfig.players == GameConfig.Players.One || online;   // one full-screen view
-        int myTeam = NetSession.IsClient ? 0 : 1;
-        for (int t = 0; t < 2; t++)
-            for (int i = 0; i < 3; i++)
-            {
-                var cam = teams[t][i].GetComponentInChildren<Camera>(true); if (!cam) continue;
-                bool teamShown = online ? t == myTeam : (t == 1 || !one);
-                bool on = !menu && i == human[t] && teamShown;
-                cam.gameObject.SetActive(on);
-                int mine = MarkerLayer((Team)t);
-                if (mine != 0) cam.cullingMask &= ~(1 << mine);   // never the own team's marker
-                cam.rect = one ? new Rect(0, 0, 1, 1) : t == 1 ? blueRect : redRect;
-            }
-        blueCam = teams[1][Mathf.Max(0, human[1])].GetComponentInChildren<Camera>(true);
-    }
+    // ---- online: the joiner shows the host's snapshots (RemoteView) ------------------------------
 
-    // ---- online: the joiner shows the host's snapshots ---------------------------------------
-
-    bool remoteView;
-    readonly Vector3[] netPos = new Vector3[7]; readonly Quaternion[] netRot = new Quaternion[7];
-    // Impact spin in each robot's heading: the latest from the host, and eased with the same rate as
-    // the pose, so the camera (RobotCameraRig) takes out exactly the spin the shown pose has.
-    readonly float[] netImpactYaw = new float[6], shownImpactYaw = new float[6];
-    bool netHasPose;
-
-    // Joiner: the impact spin in this robot's shown heading (0 if it isn't one of the six).
-    public float RemoteImpactYaw(Transform robot)
-    {
-        for (int i = 0; i < 6; i++) if (teams[i / 3][i % 3].transform == robot) return shownImpactYaw[i];
-        return 0f;
-    }
+    public float RemoteImpactYaw(Transform robot) => remote.ImpactYaw(robot);
 
     // Joiner: robots and puck stop simulating and follow the host.
     public void SetRemoteView(bool on)
     {
-        remoteView = on; netHasPose = false;
-        foreach (var tm in teams)
-            foreach (var r in tm)
-            {
-                var rb = r.GetComponent<Rigidbody>();
-                rb.isKinematic = on; rb.interpolation = on ? RigidbodyInterpolation.None : RigidbodyInterpolation.Interpolate;
-                foreach (var b in new Behaviour[] { r.GetComponent<RobotMotor>(), r.GetComponent<RobotTools>() }) if (b) b.enabled = !on;
-                if (r.TryGetComponent(out AIRobotInput a)) a.enabled = false;
-            }
-        var prb = puckGo.GetComponent<Rigidbody>();
-        prb.isKinematic = on; prb.interpolation = on ? RigidbodyInterpolation.None : RigidbodyInterpolation.Interpolate;
-        if (puckGo.TryGetComponent(out global::Puck pk)) pk.enabled = !on;
-        if (on) { RobotMotor.Frozen = true; human[0] = 0; human[1] = 0; SetCameras(menu: false); }
+        remote.Set(on);
+        if (on) { RobotMotor.Frozen = true; roster.SetHumans(0, 0); cams.Set(menu: false, roster); }
     }
 
     public void NetApply(State s, float sTime, float clk, int per, int pr, int pb, int gr, int gb, bool sudden, Team? winner,
                          int hr, int hb, NetSession.RobotState[] robots, Vector3 puckPos, Quaternion puckRot)
     {
-        bool camChange = hr != human[0] || hb != human[1];
         // A switch on the host: the marker pulses and the chip names the robot here too (N6).
-        if (netHasPose && hr != human[0] && hr >= 0) switchedAt[0] = Time.unscaledTime;
-        if (netHasPose && hb != human[1] && hb >= 0) switchedAt[1] = Time.unscaledTime;
-        human[0] = hr; human[1] = hb;
+        if (remote.HasPose && hr != roster.Human(0) && hr >= 0) markers.Switched(0);
+        if (remote.HasPose && hb != roster.Human(1) && hb >= 0) markers.Switched(1);
+        bool camChange = roster.SetHumans(hr, hb);
         clock = clk; period = per; periodsRed = pr; periodsBlue = pb; suddenDeath = sudden; matchWinner = winner;
         SetScore(gr, gb);
         if (s != state) { SetState(s); camChange = true; }
         stateTime = sTime;
-        for (int i = 0; i < 6; i++)
-        {
-            var r = teams[i / 3][i % 3];
-            if (r.activeSelf != robots[i].active) r.SetActive(robots[i].active);
-            netPos[i] = robots[i].pos; netRot[i] = robots[i].rot;
-            if (r.TryGetComponent(out RobotTools tl))
-            {
-                if (tl.flames != null) foreach (var f in tl.flames) if (f) f.gameObject.SetActive(robots[i].boost);
-                tl.SetNetState(robots[i].cooldown, robots[i].holding);   // the HUD chip reads these
-            }
-            netImpactYaw[i] = robots[i].impactYaw;
-        }
-        netPos[6] = puckPos; netRot[6] = puckRot;
-        if (!netHasPose) { netHasPose = true; SmoothRemote(1f); }
-        if (camChange) SetCameras(menu: s == State.Menu);
-    }
-
-    // Ease toward the latest snapshot (snapshots arrive ~25/s; frames are faster).
-    void SmoothRemote(float k = -1f)
-    {
-        if (!netHasPose) return;
-        if (k < 0) k = 1f - Mathf.Exp(-Time.unscaledDeltaTime * 18f);
-        for (int i = 0; i < 7; i++)
-        {
-            var tr = i < 6 ? teams[i / 3][i % 3].transform : puckGo.transform;
-            tr.SetPositionAndRotation(Vector3.Lerp(tr.position, netPos[i], k), Quaternion.Slerp(tr.rotation, netRot[i], k));
-            if (i < 6) shownImpactYaw[i] = Mathf.Lerp(shownImpactYaw[i], netImpactYaw[i], k);
-        }
+        remote.Apply(robots, puckPos, puckRot);
+        if (camChange) cams.Set(menu: s == State.Menu, roster);
     }
 }
