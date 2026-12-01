@@ -132,6 +132,16 @@ In 2 Player split screen each view gets its own banner and countdown, inside tha
 part, and the scoreboard sits smaller on the split line. The top view's tool chip is in its
 top-left corner, so nothing but the scoreboard touches the split line.
 
+Each countdown shows a controls card under the number (one per view in 2P): the keys and what this
+robot's tool key does. It shows in every countdown of the first match of a run, then only until that
+player has used their tool once. `COMO JOGAR` (title and pause) explains the goal, the keys and every
+robot's tool in words. Quitting from pause or the online `MENU` asks "Sair da partida?" (`SIM` /
+`NÃO`, focus on `NÃO`, Esc is `NÃO`). The result screen lists the goals per period (`GameUI` reads
+them off the score when each period ends) and `TROCAR ROBÔS` opens robot select, whose button then
+starts the rematch (or the next tournament match after a win); it is hidden online. The online
+screen shows errors in Centelha (`NetSession.StatusIsError`), a `CANCELAR` button while creating,
+connecting or waiting, and the host's code or one LAN IP in large type.
+
 `OPÇÕES` (from the title and the pause menu) sets the master, music and effects volumes and the
 goal camera shake. `Settings` saves them with `PlayerPrefs` on every change and loads them before
 the first scene. Esc on `OPÇÕES` goes back (`MatchManager.PauseKeyTaken` keeps it from also
@@ -160,4 +170,5 @@ scales the music source and `Settings.Effects` scales the other three.
 | `CameraArmTest` | Chase camera spring arm against the boards and robots, long robot switch cuts |
 | `UITest` | Menu axes and focus ring, title name, robot select tool lines, HUD tool chip and team order, online pause menu, leaving and drop reasons |
 | `ScreensTest` | 2P banners, countdowns and chips inside their own view and off the split line, saved settings, `OPÇÕES` back paths, the online overlay note and no switching under it |
+| `OnboardingTest` | Countdown controls card (1P, 2P per view, stops after the tool is used), `COMO JOGAR`, title captions and setup labels, online errors in PT-BR, busy state and `CANCELAR`, one shareable IP, result goals per period and `TROCAR ROBÔS` (1P, 2P, tournament, online host), the quit question, copy rules |
 | `InputBackendTest` | The legacy Input Manager is enabled (will change with the new Input System) |

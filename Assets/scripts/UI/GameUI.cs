@@ -14,8 +14,8 @@ public class GameUI : MonoBehaviour
     Sprite round, circle;
     RectTransform root;
 
-    GameObject title, setup, robots, online, hud, pause, result, options;
-    InputField ipField; Text onlineStatus; Button copyButton; Text copyLabel; float copiedUntil;
+    GameObject title, setup, robots, online, hud, pause, result, options, howto, confirm;
+    InputField ipField; Text onlineStatus, codeLabel; Button copyButton, cancelButton, joinButton; Button[] hostButtons; Text copyLabel; float copiedUntil;
     readonly List<(bool blue, Button[] buttons)> slotButtons = new();
     readonly List<(Text text, Func<string> get, Func<bool> visible)> dyn = new();   // robot screen labels
     Button startButton; Text robotsHint;
@@ -42,18 +42,37 @@ public class GameUI : MonoBehaviour
     class ToolChip { public GameObject go; public RectTransform rt, fill; public Text name, status; public Image flash; public float total = 1f, lastCd, flashAt = -10f; public int flashes; public RobotTools tools; }
     readonly ToolChip[] chips = new ToolChip[2];   // [0] red, [1] blue
 
-    // Pause (offline) / menu overlay (online)
-    Text pauseTitle, overlayNote, optionsNote; GameObject btnQuitMenu, btnLeaveMatch; RectTransform pausePanel;
-    public const string OverlayNoteText = "A partida continua. Seu robô fica parado.";
+    // Countdown controls card, one per view (H1): the keys and this robot's tool, on an ink plate.
+    readonly Image[] cardPlates = new Image[2];
+    readonly Text[] cardTexts = new Text[2];
+    // Teaching state for this run of the game: the card shows in every countdown of the first
+    // match, and after that until that player has used their tool once. [0] red, [1] blue.
+    static int sessionMatches;
+    static readonly bool[] toolUsed = new bool[2];
+    public static void ResetTeaching() { sessionMatches = 0; toolUsed[0] = toolUsed[1] = false; }   // tests
+    MatchManager.State lastState = MatchManager.State.Menu;
 
-    // OPÇÕES (from the title or the pause menu)
-    GameObject optionsFrom; int optionsClosedFrame = -1;
+    // Pause (offline) / menu overlay (online)
+    Text pauseTitle, overlayNote, optionsNote, howtoBody, confirmNote; GameObject btnQuitMenu, btnLeaveMatch; RectTransform pausePanel;
+    Button confirmNo; GameObject quitFocus;
+    public const string OverlayNoteText = "A partida continua. Seu robô fica parado.";
+    public const string ConfirmTitleText = "Sair da partida?";
+
+    // Screens opened over the title or the pause menu: OPÇÕES, COMO JOGAR and the quit question.
+    // One at a time; VOLTAR / NÃO and Esc go back to where it came from.
+    GameObject subOpen, subFrom; int subClosedFrame = -1;
     public bool OptionsOpen => options && options.activeSelf;
+    public bool HowToOpen => howto && howto.activeSelf;
+    public bool ConfirmOpen => confirm && confirm.activeSelf;
+    bool SubOpen => subOpen && subOpen.activeSelf;
     string dropShown = "";   // the disconnect reason on the online screen, shown as a warning
 
     // Result
-    Text resultTitle, resultSub, resultInfo;
-    GameObject btnNext, btnAgain; Text btnAgainLabel;
+    Text resultTitle, resultSub, resultPeriods, resultInfo;
+    GameObject btnNext, btnAgain, btnSwap; Text btnAgainLabel;
+    // Goals per period of the current match, blue first (H3). Read off the score when a period ends.
+    readonly List<(int blue, int red)> periodGoals = new();
+    bool swapPending, swapNext;   // TROCAR ROBÔS: robot select, then the rematch (or the next tournament match)
 
     static readonly Color Bg = new Color(0.04f, 0.07f, 0.13f, 0.88f);
     static readonly Color Panel2 = new Color(1f, 1f, 1f, 0.06f);
@@ -83,8 +102,9 @@ public class GameUI : MonoBehaviour
         Refresh();
     }
 
-    // Esc on OPÇÕES is "back", not "unpause": the pause key is taken while it's open and on the frame it closes.
-    bool PauseKeyTaken() => OptionsOpen || optionsClosedFrame == Time.frameCount;
+    // Esc on OPÇÕES / COMO JOGAR / the quit question is "back", not "unpause": the pause key is
+    // taken while one is open and on the frame it closes.
+    bool PauseKeyTaken() => SubOpen || subClosedFrame == Time.frameCount;
 
     void OnDestroy()
     {
@@ -108,7 +128,7 @@ public class GameUI : MonoBehaviour
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize; scaler.referenceResolution = new Vector2(1920, 1080); scaler.matchWidthOrHeight = 0.5f;
         root = (RectTransform)cgo.transform;
 
-        BuildTitle(); BuildSetup(); BuildRobots(); BuildOnline(); BuildHud(); BuildPause(); BuildResult(); BuildOptions();
+        BuildTitle(); BuildSetup(); BuildRobots(); BuildOnline(); BuildHud(); BuildPause(); BuildResult(); BuildOptions(); BuildHowTo(); BuildConfirm();
     }
 
     void BuildTitle()
@@ -117,18 +137,33 @@ public class GameUI : MonoBehaviour
         var shade = Img("Shade", title.transform, new Color(0.02f, 0.03f, 0.07f, 0.55f)); Fill(shade.rectTransform);
         shade.rectTransform.anchorMax = new Vector2(0.48f, 1f);
 
-        var col = Column("Col", title.transform, new Vector2(0.06f, 0.5f), new Vector2(0f, 0.5f), new Vector2(720, 760), 26);
+        var col = Column("Col", title.transform, new Vector2(0.06f, 0.5f), new Vector2(0f, 0.5f), new Vector2(720, 1000), 16);
         // Name as text until the PUCKBOTS logo image lands (Brand/images/logo/puckbots/). One word, one color (brand guide).
-        var t = Label(col, "PUCKBOTS", 120, Color.white, TextAnchor.MiddleLeft, FontStyle.Bold); Size(t, 720, 150);
-        var sub = Label(col, "Hóquei de robôs", 36, Dim, TextAnchor.MiddleLeft); Size(sub, 720, 60);
-        var rule = Label(col, "Vença 2 de 3 períodos.", 26, Dim, TextAnchor.MiddleLeft); Size(rule, 720, 40);
-        Spacer(col, 30);
-        Btn(col, "1 JOGADOR", () => OpenSetup(GameConfig.Players.One), 460, 84, true);
-        Btn(col, "2 JOGADORES", () => OpenSetup(GameConfig.Players.Two), 460, 84, false);
-        Btn(col, "ONLINE", OpenOnline, 460, 84, false);
-        Btn(col, "OPÇÕES", () => OpenOptions(title), 460, 72, false);
-        Btn(col, "SAIR", Quit, 460, 72, false, ghost: true);
+        var t = Label(col, "PUCKBOTS", 120, Color.white, TextAnchor.MiddleLeft, FontStyle.Bold); Size(t, 720, 140);
+        var sub = Label(col, "Hóquei de robôs", 36, Dim, TextAnchor.MiddleLeft); Size(sub, 720, 54);
+        var rule = Label(col, "Vença 2 de 3 períodos.", 26, Dim, TextAnchor.MiddleLeft); Size(rule, 720, 36);
+        Spacer(col, 16);
+        // Each way to play says who you play against (U17): 2 JOGADORES is one keyboard, split screen.
+        Captioned(col, "1 JOGADOR", () => OpenSetup(GameConfig.Players.One), true, "contra o computador");
+        Captioned(col, "2 JOGADORES", () => OpenSetup(GameConfig.Players.Two), false, "mesmo teclado, tela dividida");
+        Captioned(col, "ONLINE", OpenOnline, false, "com um código");
+        Btn(col, "COMO JOGAR", () => OpenHowTo(title), 460, 68, false);
+        Btn(col, "OPÇÕES", () => OpenOptions(title), 460, 68, false);
+        Btn(col, "SAIR", Quit, 460, 68, false, ghost: true);
         ((VerticalLayoutGroup)col.GetComponent<LayoutGroup>()).childAlignment = TextAnchor.MiddleLeft;
+    }
+
+    // A title button with a small grey line under it.
+    void Captioned(Transform col, string text, Action onClick, bool primary, string caption)
+    {
+        var g = new GameObject(text + " Group", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement)).transform;
+        g.SetParent(col, false);
+        var le = g.GetComponent<LayoutElement>(); le.preferredWidth = 720; le.preferredHeight = 80 + 4 + 30;
+        var v = g.GetComponent<VerticalLayoutGroup>(); v.spacing = 4; v.childAlignment = TextAnchor.UpperLeft;
+        v.childControlWidth = v.childControlHeight = true; v.childForceExpandWidth = v.childForceExpandHeight = false;
+        Btn(g, text, onClick, 460, 80, primary);
+        var c = Label(g, "  " + caption, 22, Dim, TextAnchor.MiddleLeft); Size(c, 460, 30);
+        c.gameObject.name = "Caption";
     }
 
     void BuildSetup()
@@ -166,7 +201,7 @@ public class GameUI : MonoBehaviour
 
         var buttons = RowGroup("Buttons", col, 880, 96, 24);
         Btn(buttons, "VOLTAR", BackFromSetup, 300, 84, false, ghost: true);
-        Btn(buttons, "JOGAR", OpenRobots, 420, 84, true);
+        Btn(buttons, "ESCOLHER ROBÔS", OpenRobots, 420, 84, true, name: "JOGAR");   // it opens robot select, it doesn't start (U18)
     }
 
     // Robot picker: one slot per robot (1x1: 1 per team, 3x3: 3), stats under each, 3x3 weight budget.
@@ -214,14 +249,15 @@ public class GameUI : MonoBehaviour
             dyn.Add((budget, () =>
             {
                 int n = GameConfig.RobotsPerTeam; float w = RobotCatalog.TeamWeight(GameConfig.Robots(blue), n), cap = RobotCatalog.BudgetFor(n);
-                return GameConfig.WithinBudget(blue) ? $"Peso do time: {w:0} / {cap:0} kg" : $"<color=#ff6b6b>Peso do time: {w:0} / {cap:0} kg: acima do limite</color>";
+                // Over the limit: a warning in Centelha, never the red team colour (brand §3).
+                return GameConfig.WithinBudget(blue) ? $"Peso do time: {w:0} / {cap:0} kg" : $"<color=#FFE14D>Peso do time: {w:0} / {cap:0} kg. Troque um robô mais pesado.</color>";
             }, () => GameConfig.RobotsPerTeam >= 2));
         }
 
         robotsHint = Label(col, "", 24, Dim, TextAnchor.MiddleCenter); Size(robotsHint, 1680, 40);
         var buttons = RowGroup("Buttons", col, 1680, 96, 24);
         Btn(buttons, "VOLTAR", BackFromRobots, 300, 84, false, ghost: true);
-        startButton = Btn(buttons, "COMEÇAR", Play, 420, 84, true);
+        startButton = Btn(buttons, "COMEÇAR PARTIDA", Play, 420, 84, true, name: "COMEÇAR");
         robots.SetActive(false);
     }
 
@@ -229,14 +265,18 @@ public class GameUI : MonoBehaviour
     void BuildOnline()
     {
         online = Stretch("Online", root);
-        var panel = Img("Panel", online.transform, Bg, round);
-        var pr = panel.rectTransform; pr.anchorMin = pr.anchorMax = new Vector2(0.5f, 0.5f); pr.sizeDelta = new Vector2(1100, 860);
-        var col = Column("Col", panel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(1000, 800), 18);
+        var panel = Img("Panel", online.transform, MenuBg, round);   // opaque: the status must read over the arena scoreboard
+        var pr = panel.rectTransform; pr.anchorMin = pr.anchorMax = new Vector2(0.5f, 0.5f); pr.sizeDelta = new Vector2(1100, 1000);
+        var col = Column("Col", panel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(1000, 940), 16);
         var h = Label(col, "JOGAR ONLINE", 60, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Size(h, 1000, 84);
-        var info = Label(col, "Um jogador hospeda (AZUL) e o outro entra (VERMELHO).\nPelo CÓDIGO funciona pela internet, sem configurar o roteador. Na mesma rede também dá pelo IP.", 24, Dim, TextAnchor.MiddleCenter); Size(info, 1000, 80);
+        var info = Label(col, "Um jogador hospeda (AZUL) e o outro entra (VERMELHO).\nPelo CÓDIGO funciona pela internet, sem configurar o roteador. Na mesma rede também dá pelo IP.", 24, Dim, TextAnchor.MiddleCenter); Size(info, 1000, 96);
+        info.horizontalOverflow = HorizontalWrapMode.Wrap;
         var hostRow = RowGroup("Host", col, 1000, 84, 20);
-        Btn(hostRow, "HOSPEDAR (CÓDIGO)", () => { if (NetSession.Instance) NetSession.Instance.HostWithCode(); RefreshOnline(); }, 520, 84, true);
-        Btn(hostRow, "HOSPEDAR NA REDE (IP)", () => { if (NetSession.Instance) NetSession.Instance.Host(); RefreshOnline(); }, 440, 84, false);
+        hostButtons = new[]
+        {
+            Btn(hostRow, "HOSPEDAR (CÓDIGO)", () => { if (NetSession.Instance) NetSession.Instance.HostWithCode(); RefreshOnline(); }, 520, 84, true),
+            Btn(hostRow, "HOSPEDAR NA REDE (IP)", () => { if (NetSession.Instance) NetSession.Instance.Host(); RefreshOnline(); }, 440, 84, false),
+        };
         Spacer(col, 8);
         var joinRow = RowGroup("Join", col, 1000, 84, 20);
         var bg = Img("IP Field", joinRow, new Color(1, 1, 1, 0.10f), round);
@@ -246,13 +286,22 @@ public class GameUI : MonoBehaviour
         ipField = bg.gameObject.AddComponent<InputField>(); ipField.textComponent = txt; ipField.placeholder = ph;
         ipField.characterLimit = 39; ipField.contentType = InputField.ContentType.Standard;
         try { ipField.text = PlayerPrefs.GetString("lastHostIP", ""); } catch { }
-        Btn(joinRow, "ENTRAR", Join, 300, 76, false);
-        onlineStatus = Label(col, "", 28, Accent, TextAnchor.MiddleCenter, FontStyle.Bold); Size(onlineStatus, 1000, 110);
-        copyButton = Btn(col, "COPIAR CÓDIGO", CopyShareText, 420, 72, true);
+        joinButton = Btn(joinRow, "ENTRAR", Join, 300, 76, false);
+        // Status: white, or Centelha when it's a problem (NetSession.StatusIsError). Wraps to two lines.
+        onlineStatus = Label(col, "", 28, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Size(onlineStatus, 1000, 84);
+        onlineStatus.horizontalOverflow = HorizontalWrapMode.Wrap; onlineStatus.gameObject.name = "Online Status";
+        // The host's code (or IP) alone, big, so it can be read out to the other player (U20).
+        codeLabel = Label(col, "", 72, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Size(codeLabel, 1000, 92);
+        codeLabel.gameObject.name = "Share Code";
+        var actions = RowGroup("Actions", col, 1000, 76, 20);
+        copyButton = Btn(actions, "COPIAR CÓDIGO", CopyShareText, 420, 72, true);
         copyLabel = copyButton.GetComponentInChildren<Text>();
+        cancelButton = Btn(actions, "CANCELAR", CancelConnect, 300, 72, false);   // while creating / connecting / waiting (U21)
         Btn(col, "VOLTAR", BackFromOnline, 300, 72, false, ghost: true);
         online.SetActive(false);
     }
+
+    public const string OnlineIdleText = "Crie uma partida ou digite um código.";
 
     void Join()
     {
@@ -261,17 +310,24 @@ public class GameUI : MonoBehaviour
         RefreshOnline();
     }
 
+    void CancelConnect()
+    {
+        if (NetSession.Instance) NetSession.Instance.Cancel();
+        dropShown = "";
+        RefreshOnline(); Select(online);
+    }
+
     void OpenOnline()
     {
         title.SetActive(false); online.SetActive(true);
-        NetSession.Status = "Seu IP: " + NetSession.LocalIP();
+        NetSession.SetStatus(OnlineIdleText);   // no IP until the player hosts (U20)
         RefreshOnline(); Select(online);
     }
 
     void LeaveOnline()
     {
         if (NetSession.Instance) NetSession.Instance.Shutdown();
-        NetSession.Status = "Você saiu. Crie uma partida ou digite um código.";
+        NetSession.SetStatus("Você saiu. " + OnlineIdleText);
         setup.SetActive(false); robots.SetActive(false); title.SetActive(false);
         online.SetActive(true); RefreshOnline(); Select(online);
     }
@@ -281,7 +337,7 @@ public class GameUI : MonoBehaviour
     void LeaveMatchOnline()
     {
         if (NetSession.Instance) NetSession.Instance.Shutdown();
-        NetSession.Status = "Você saiu da partida.";
+        NetSession.SetStatus("Você saiu da partida.");
         online.SetActive(true);   // before QuitToMenu, so the menu stays on the online screen
         mm.QuitToMenu();
         title.SetActive(false); RefreshOnline(); Select(online);
@@ -297,6 +353,7 @@ public class GameUI : MonoBehaviour
     void BackFromRobots()
     {
         if (NetSession.IsClient) { LeaveOnline(); return; }
+        swapPending = false;   // from TROCAR ROBÔS: back to setup is a fresh start
         robots.SetActive(false); setup.SetActive(true); RefreshSetup(); Select(setup);
     }
 
@@ -309,15 +366,46 @@ public class GameUI : MonoBehaviour
     void RefreshOnline()
     {
         if (!onlineStatus) return;
-        onlineStatus.text = NetSession.Status;
-        onlineStatus.color = dropShown != "" && NetSession.Status == dropShown ? Spark : Accent;   // a drop reason reads as a warning
+        string status = NetSession.Status;
+        // Busy: the trailing "…" becomes 1-3 dots that move, so the screen doesn't look stuck.
+        if (NetSession.Connecting && status.EndsWith("…"))
+            status = status.Substring(0, status.Length - 1) + new string('.', 1 + (int)(Time.unscaledTime * 2.5f) % 3);
+        onlineStatus.text = status;
+        onlineStatus.color = NetSession.StatusIsError || dropShown != "" && NetSession.Status == dropShown ? Spark : Color.white;   // a problem reads as a warning
+        string share = ShareText();
+        bool sharing = share != "" && !NetSession.PeerConnected;
+        codeLabel.gameObject.SetActive(sharing);
+        codeLabel.text = NetSession.JoinCode != "" ? string.Join(" ", share.ToCharArray()) : share;   // letters spaced; COPIAR copies them unspaced
         if (copyButton)
         {
-            bool show = ShareText() != "" && !NetSession.PeerConnected;
-            copyButton.gameObject.SetActive(show);
-            if (show && Time.unscaledTime >= copiedUntil) copyLabel.text = NetSession.JoinCode != "" ? "COPIAR CÓDIGO" : "COPIAR IP";
+            copyButton.gameObject.SetActive(sharing);
+            if (sharing && Time.unscaledTime >= copiedUntil) copyLabel.text = NetSession.JoinCode != "" ? "COPIAR CÓDIGO" : "COPIAR IP";
+        }
+        // While a connection is being made (or the host waits), the host / join controls rest and
+        // CANCELAR stops it (U21).
+        // (Read the focus first: turning a selected button off clears the selection.)
+        var es = EventSystem.current;
+        var cur = es ? es.currentSelectedGameObject : null;
+        bool idle = !NetSession.Busy && !NetSession.Online;
+        foreach (var b in hostButtons) b.interactable = idle;
+        joinButton.interactable = idle; ipField.interactable = idle;
+        bool cancel = NetSession.Connecting || NetSession.IsHost && !NetSession.PeerConnected;
+        cancelButton.gameObject.SetActive(cancel);
+        var actions = cancelButton.transform.parent.gameObject;
+        actions.SetActive(sharing || cancel);   // no empty gap above VOLTAR
+        // Keep the keyboard focus on something that works.
+        if (online.activeInHierarchy && es && cur)
+        {
+            bool dead = !cur.activeInHierarchy || cur.TryGetComponent(out Selectable s) && !s.interactable;
+            if (dead || es.currentSelectedGameObject != cur) Select(online);
         }
     }
+
+    public bool HostButtonsInteractable => hostButtons[0].interactable && hostButtons[1].interactable;   // tests
+    public bool JoinInteractable => joinButton.interactable;
+    public bool CancelShown => cancelButton.gameObject.activeInHierarchy;
+    public Color OnlineStatusColor => onlineStatus.color;
+    public string ShareLabel => codeLabel.gameObject.activeSelf ? codeLabel.text : "";
 
     // The other player left (or the link dropped): stay on the online screen with the reason.
     void ShowDropReason()
@@ -327,14 +415,15 @@ public class GameUI : MonoBehaviour
         online.SetActive(true); RefreshOnline(); Select(online);
     }
 
-    // What the host shares: the Relay join code, or the LAN IP when hosting on the network.
-    static string ShareText() => !NetSession.IsHost ? "" : NetSession.JoinCode != "" ? NetSession.JoinCode : NetSession.LocalIP();
+    // What the host shares: the Relay join code, or one LAN IP when hosting on the network. Either
+    // one is exactly what the join field accepts.
+    public static string ShareText() => !NetSession.IsHost ? "" : NetSession.JoinCode != "" ? NetSession.JoinCode : NetSession.LocalIP();
 
     void CopyShareText()
     {
         var t = ShareText(); if (t == "") return;
         GUIUtility.systemCopyBuffer = t;
-        copyLabel.text = "COPIADO!"; copiedUntil = Time.unscaledTime + 1.5f;
+        copyLabel.text = "COPIADO"; copiedUntil = Time.unscaledTime + 1.5f;
         CancelInvoke(nameof(RefreshOnline)); Invoke(nameof(RefreshOnline), 1.6f);
     }
 
@@ -420,6 +509,15 @@ public class GameUI : MonoBehaviour
             ct.gameObject.name = "Countdown" + (i == 0 ? "" : " 2");
             Fill(ct.rectTransform); ct.gameObject.AddComponent<Outline>().effectColor = new Color(0, 0, 0, 0.8f);
         }
+        // Controls card under each countdown: flat ink plate, one line of keys (H1 / U4).
+        for (int i = 0; i < 2; i++)
+        {
+            var plate = cardPlates[i] = Img("Controls Card" + (i == 0 ? "" : " 2"), hud.transform, BannerInk, round);
+            plate.raycastTarget = false;
+            var tx = cardTexts[i] = Label(plate.transform, "", 26, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
+            Fill(tx.rectTransform); tx.gameObject.name = "Keys";
+            plate.gameObject.SetActive(false);
+        }
 
         hudHint = Label(hud.transform, "Esc: pausar", 22, new Color(1, 1, 1, 0.55f), TextAnchor.LowerRight);
         Fill(hudHint.rectTransform); hudHint.rectTransform.offsetMax = new Vector2(-24, 0); hudHint.rectTransform.offsetMin = new Vector2(0, 16);
@@ -475,6 +573,85 @@ public class GameUI : MonoBehaviour
         return r ? r.GetComponent<RobotTools>() : null;
     }
 
+    // ---- countdown controls card (H1 / U4) -------------------------------------------------------
+
+    // What the tool key does, per tool, in the card's words.
+    public static string ToolPhrase(RobotTool t) => t switch
+    {
+        RobotTool.Claw => "soltar a garra",
+        RobotTool.Booster => "turbo",
+        RobotTool.Kicker => "chutar",
+        _ => "",
+    };
+
+    // The local player's team: 1P blue; online the host is blue and the joiner red.
+    static MatchManager.Team LocalTeam => NetSession.Online && !NetSession.IsHost ? MatchManager.Team.Red : MatchManager.Team.Blue;
+    // Which team view i shows (2P split: [0] red on top, [1] blue below).
+    static MatchManager.Team ViewTeam(int view) => Split ? (view == 0 ? MatchManager.Team.Red : MatchManager.Team.Blue) : LocalTeam;
+
+    string CardText(int view)
+    {
+        var team = ViewTeam(view);
+        var tools = LocalTools(team);
+        var tool = tools && tools.spec ? tools.Tool : RobotTool.None;
+        bool many = GameConfig.RobotsPerTeam > 1;
+        const string Sep = "  ·  ";
+        bool red = team == MatchManager.Team.Red;
+        string key = Split && red ? "Enter" : "Espaço";
+        string toolPart = tool == RobotTool.Plow ? "Pá em V: passiva"
+                        : tool == RobotTool.Magnets ? "Ímãs: passivos"
+                        : tool == RobotTool.None ? "" : key + ": " + ToolPhrase(tool);
+        if (!Split)
+            return "W A S D ou setas: dirigir" + (toolPart != "" ? Sep + toolPart : "") + Sep + (NetSession.Online ? "Esc: menu" : "Esc: pausar")
+                 + (many ? Sep + "Tab: trocar de robô" : "");
+        string tag = "<color=#" + ColorUtility.ToHtmlStringRGB(red ? MatchManager.RedColor : MatchManager.BlueColor) + ">" + (red ? "VERMELHO" : "AZUL") + "</color>";
+        return tag + ": " + (red ? "setas" : "W A S D") + (toolPart != "" ? Sep + toolPart : "")
+             + (many ? Sep + (red ? "Shift direito: trocar" : "Tab: trocar") : "");
+    }
+
+    // The card shows in every countdown of the player's first match this run, then only until
+    // they have used their (active) tool once.
+    bool TeachNow(int view)
+    {
+        if (sessionMatches <= 1) return true;
+        var team = ViewTeam(view);
+        var tools = LocalTools(team);
+        bool active = tools && tools.spec && tools.Tool != RobotTool.None && !Tools.IsPassive(tools.Tool);
+        return active && !toolUsed[(int)team];
+    }
+
+    void UpdateCards(bool covered)
+    {
+        if (mm.state == MatchManager.State.Playing)
+            for (int t = 0; t < 2; t++)
+            {
+                var lt = LocalTools((MatchManager.Team)t);
+                if (lt && lt.spec && !Tools.IsPassive(lt.Tool) && lt.Cooldown > 0f) toolUsed[t] = true;
+            }
+        for (int i = 0; i < cardPlates.Length; i++)
+        {
+            bool on = i < views.Length && mm.state == MatchManager.State.Countdown && !covered && TeachNow(i);
+            var plate = cardPlates[i];
+            if (on)
+            {
+                var v = views[i]; bool full = v.height > 0.99f;
+                var tx = cardTexts[i];
+                tx.fontSize = full ? 26 : 24;
+                string s = CardText(i); if (tx.text != s) tx.text = s;
+                var p = plate.rectTransform;
+                // Under the countdown number, clear of the tool chip and the split-line scoreboard.
+                p.anchorMin = p.anchorMax = new Vector2(v.center.x, v.y + v.height * 0.2f);
+                p.pivot = new Vector2(0.5f, 0.5f); p.anchoredPosition = Vector2.zero;
+                p.sizeDelta = new Vector2(tx.preferredWidth + 64f, tx.fontSize * 1.2f + 28f);
+            }
+            if (plate.gameObject.activeSelf != on) plate.gameObject.SetActive(on);
+        }
+    }
+
+    public bool ControlsCardShown(int view) => cardPlates[view].gameObject.activeInHierarchy;   // tests
+    public string ControlsCardText(int view) => cardTexts[view].text;
+    public RectTransform ControlsCardRect(int view) => cardPlates[view].rectTransform;
+
     public const float SwitchNoteTime = 1f;
     public string ChipTitle(MatchManager.Team t) => chips[(int)t].go.activeSelf ? chips[(int)t].name.text : "";   // tests
 
@@ -523,31 +700,147 @@ public class GameUI : MonoBehaviour
     {
         pause = Stretch("Pause", root);
         var shade = Img("Shade", pause.transform, new Color(0, 0, 0, 0.55f)); Fill(shade.rectTransform);
-        var panel = pausePanel = Img("Panel", pause.transform, MenuBg, round).rectTransform; panel.sizeDelta = new Vector2(620, 520);
-        var col = Column("Col", panel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(560, 540), 22);
+        var panel = pausePanel = Img("Panel", pause.transform, MenuBg, round).rectTransform; panel.sizeDelta = new Vector2(620, PausePanelH);
+        var col = Column("Col", panel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(560, 640), 22);
         pauseTitle = Label(col, "PAUSADO", 70, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Size(pauseTitle, 560, 110);
         // Online the menu is an overlay: the match goes on and this player's robot stops driving.
         overlayNote = Label(col, OverlayNoteText, 24, Dim, TextAnchor.MiddleCenter); Size(overlayNote, 560, 30);
         overlayNote.gameObject.name = "Overlay Note"; overlayNote.gameObject.SetActive(false);
         Btn(col, "CONTINUAR", () => mm.TogglePause(), 420, 84, true);
+        Btn(col, "COMO JOGAR", () => OpenHowTo(pause), 420, 76, false);
         Btn(col, "OPÇÕES", () => OpenOptions(pause), 420, 76, false);
-        btnQuitMenu = Btn(col, "SAIR PARA O MENU", ToMenu, 420, 76, false, ghost: true).gameObject;
-        btnLeaveMatch = Btn(col, "SAIR DA PARTIDA", LeaveMatchOnline, 420, 76, false, ghost: true).gameObject;   // online: the game doesn't stop
+        // Both quits ask first (H4 / U13): one stray Enter mustn't throw the match away.
+        btnQuitMenu = Btn(col, "SAIR PARA O MENU", () => AskQuit(btnQuitMenu), 420, 76, false, ghost: true).gameObject;
+        btnLeaveMatch = Btn(col, "SAIR DA PARTIDA", () => AskQuit(btnLeaveMatch), 420, 76, false, ghost: true).gameObject;   // online: the game doesn't stop
+    }
+    const float PausePanelH = 618f, OverlayExtraH = 50f;
+
+    // COMO JOGAR (H1): the goal, the keys and each robot's tool, in words. From the title and the
+    // pause / online menu. The brand's v2 rules panels are not used: art direction v3 rejected that
+    // neon style, and no v3 panels exist yet.
+    void BuildHowTo()
+    {
+        howto = Stretch("HowTo", root);
+        var shade = Img("Shade", howto.transform, new Color(0, 0, 0, 0.45f)); Fill(shade.rectTransform);
+        var panel = Img("Panel", howto.transform, MenuBg, round);
+        var pr = panel.rectTransform; pr.anchorMin = pr.anchorMax = new Vector2(0.5f, 0.5f); pr.sizeDelta = new Vector2(1280, 840);
+        var col = Column("Col", panel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(1160, 780), 8);
+        var h = Label(col, "COMO JOGAR", 64, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Size(h, 1160, 86);
+        howtoBody = Label(col, "", 26, Color.white, TextAnchor.UpperLeft);
+        howtoBody.horizontalOverflow = HorizontalWrapMode.Wrap; howtoBody.lineSpacing = 1.15f; howtoBody.gameObject.name = "HowTo Body";
+        Size(howtoBody, 1160, 560);
+        var buttons = RowGroup("Buttons", col, 1160, 96, 24);
+        Btn(buttons, "VOLTAR", BackFromSub, 300, 84, false, ghost: true);
+    }
+
+    // Section heads are labels (caps, Ciano); the rest is sentence case.
+    static string Head(string s) => "<color=#21D4ED><b>" + s + "</b></color>\n";
+
+    public static string HowToText()
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append(Head("OBJETIVO"));
+        sb.Append("Empurre o disco para o gol do outro time. Um período acaba quando o relógio zera ou quando um time faz "
+                  + GameConfig.goalsPerPeriod + (GameConfig.goalsPerPeriod == 1 ? " gol" : " gols") + ". Vença 2 de 3 períodos.\n\n");
+        sb.Append(Head("CONTROLES"));
+        sb.Append("1 jogador e online: W A S D ou setas para dirigir. Espaço usa a ferramenta. Tab troca de robô no 2 x 2 e no 3 x 3. Esc pausa.\n");
+        sb.Append("2 jogadores (tela dividida): AZUL dirige com W A S D, usa a ferramenta com Espaço e troca com Tab. "
+                  + "VERMELHO dirige com as setas, usa com Enter e troca com Shift direito.\n\n");
+        sb.Append(Head("FERRAMENTAS"));
+        foreach (var r in RobotCatalog.All) sb.Append("<b>" + r.displayName + "</b>  " + Tools.Hint(r.tool) + "\n");
+        return sb.ToString().TrimEnd('\n');
+    }
+
+    internal void OpenHowTo(GameObject from) { howtoBody.text = HowToText(); OpenSub(howto, from); }
+
+    // "Sair da partida?" SIM / NÃO (H4). Focus starts on NÃO, and Esc means NÃO.
+    void BuildConfirm()
+    {
+        confirm = Stretch("Confirm", root);
+        var shade = Img("Shade", confirm.transform, new Color(0, 0, 0, 0.55f)); Fill(shade.rectTransform);
+        var panel = Img("Panel", confirm.transform, MenuBg, round);
+        var pr = panel.rectTransform; pr.anchorMin = pr.anchorMax = new Vector2(0.5f, 0.5f); pr.sizeDelta = new Vector2(760, 400);
+        var col = Column("Col", panel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(680, 360), 18);
+        var h = Label(col, ConfirmTitleText, 56, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Size(h, 680, 80);
+        h.gameObject.name = "Confirm Title";
+        confirmNote = Label(col, "", 26, Dim, TextAnchor.MiddleCenter); Size(confirmNote, 680, 40);
+        confirmNote.gameObject.name = "Confirm Note";
+        var buttons = RowGroup("Buttons", col, 680, 96, 32);
+        Btn(buttons, "SIM", ConfirmQuit, 260, 84, false, ghost: true);
+        confirmNo = Btn(buttons, "NÃO", BackFromSub, 260, 84, true);
+    }
+
+    void AskQuit(GameObject from)
+    {
+        quitFocus = from;
+        bool tour = !NetSession.Online && GameConfig.players == GameConfig.Players.One && GameConfig.kind == GameConfig.Kind.Tournament;
+        confirmNote.text = NetSession.Online ? "A partida acaba para os dois jogadores."
+                         : tour ? "O torneio volta para a partida 1."
+                         : "O placar desta partida se perde.";
+        OpenSub(confirm, pause);
+    }
+
+    void ConfirmQuit()
+    {
+        confirm.SetActive(false); subOpen = subFrom = null; subClosedFrame = Time.frameCount;
+        if (NetSession.Online) LeaveMatchOnline(); else ToMenu();
     }
 
     void BuildResult()
     {
         result = Stretch("Result", root);
         var shade = Img("Shade", result.transform, new Color(0, 0, 0, 0.45f)); Fill(shade.rectTransform);
-        var panel = Img("Panel", result.transform, MenuBg, round).rectTransform; panel.sizeDelta = new Vector2(900, 700);
-        var col = Column("Col", panel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(820, 640), 18);
-        resultTitle = Label(col, "VITÓRIA!", 92, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Size(resultTitle, 820, 150);
-        resultSub = Label(col, "", 40, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Size(resultSub, 820, 60);
-        resultInfo = Label(col, "", 28, Dim, TextAnchor.MiddleCenter); Size(resultInfo, 820, 80);
+        var panel = Img("Panel", result.transform, MenuBg, round).rectTransform; panel.sizeDelta = new Vector2(900, 880);
+        var col = Column("Col", panel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(820, 820), 16);
+        resultTitle = Label(col, "VITÓRIA!", 92, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Size(resultTitle, 820, 130);
+        resultSub = Label(col, "", 40, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Size(resultSub, 820, 56);
+        // Goals in each period, blue first (H3 / U19).
+        resultPeriods = Label(col, "", 30, Color.white, TextAnchor.MiddleCenter); Size(resultPeriods, 820, 44);
+        resultPeriods.gameObject.name = "Period Scores";
+        resultInfo = Label(col, "", 28, Dim, TextAnchor.MiddleCenter); Size(resultInfo, 820, 72);
         btnNext = Btn(col, "PRÓXIMA PARTIDA", () => mm.NextTournamentMatch(), 480, 84, true).gameObject;
         var again = Btn(col, "JOGAR DE NOVO", () => mm.Rematch(), 480, 84, false); btnAgain = again.gameObject; btnAgainLabel = again.GetComponentInChildren<Text>();
+        btnSwap = Btn(col, "TROCAR ROBÔS", SwapRobots, 480, 76, false).gameObject;
         Btn(col, "MENU", ToMenu, 480, 72, false, ghost: true);
     }
+
+    // TROCAR ROBÔS: robot select with the same match settings; its COMEÇAR PARTIDA then starts
+    // the rematch (or, after a tournament win, the next tournament match).
+    internal void SwapRobots()
+    {
+        if (NetSession.Online || mm.state != MatchManager.State.Result) return;
+        swapNext = mm.TournamentNextAvailable;
+        swapPending = true;
+        robots.SetActive(true);   // before QuitToMenu, so the menu stays on robot select
+        mm.QuitToMenu();
+        result.SetActive(false); title.SetActive(false);
+        mm.ApplyLoadouts();
+        RefreshSetup(); Select(robots);
+    }
+
+    // Goals per period: read off the score when a period ends (MatchManager keeps only the
+    // current period's goals). A new match starts from Menu or Result.
+    void TrackMatch()
+    {
+        var s = mm.state;
+        if (s == MatchManager.State.Countdown && (lastState == MatchManager.State.Menu || lastState == MatchManager.State.Result))
+        { periodGoals.Clear(); sessionMatches++; }
+        if ((s == MatchManager.State.PeriodBreak || s == MatchManager.State.Result) && s != lastState && mm.period >= 1)
+        {
+            while (periodGoals.Count < mm.period) periodGoals.Add((0, 0));
+            periodGoals[mm.period - 1] = (mm.GoalsBlue, mm.GoalsRed);
+        }
+        lastState = s;
+    }
+
+    public static string PeriodLine(IList<(int blue, int red)> goals)
+    {
+        var parts = new List<string>();
+        for (int i = 0; i < goals.Count; i++) parts.Add((i + 1) + "º " + goals[i].blue + " x " + goals[i].red);
+        return parts.Count == 0 ? "" : "Gols por período: " + string.Join("  ·  ", parts);
+    }
+    public string ResultPeriodsText => resultPeriods.text;   // tests
+    public string ResultSubText => resultSub.text;
 
     // OPÇÕES: volumes, screen shake. Every change is saved at once (Settings, PlayerPrefs).
     void BuildOptions()
@@ -573,22 +866,42 @@ public class GameUI : MonoBehaviour
 
     internal void OpenOptions(GameObject from)
     {
-        optionsFrom = from;
         optionsNote.gameObject.SetActive(from == pause && mm && mm.OverlayOpen);
-        from.SetActive(false); options.SetActive(true);
-        RefreshSetup(); Select(options);
+        OpenSub(options, from);
     }
 
-    // VOLTAR and Esc: back to the title, or to the pause menu if the match is still paused / the overlay open.
-    internal void BackFromOptions()
+    void OpenSub(GameObject panel, GameObject from)
     {
-        if (!OptionsOpen) return;
-        options.SetActive(false); optionsClosedFrame = Time.frameCount;
-        bool toPause = optionsFrom == pause;
-        optionsFrom = null;
-        if (toPause && (mm.state == MatchManager.State.Paused || mm.OverlayOpen)) { pause.SetActive(true); Select(pause); }
+        if (SubOpen) subOpen.SetActive(false);
+        subOpen = panel; subFrom = from;
+        from.SetActive(false); panel.SetActive(true);
+        RefreshSetup(); Select(panel);
+    }
+
+    internal void BackFromOptions() { if (OptionsOpen) BackFromSub(); }
+
+    // VOLTAR / NÃO and Esc: back to the title, or to the pause menu if the match is still paused /
+    // the overlay open.
+    internal void BackFromSub()
+    {
+        if (!SubOpen) return;
+        var closing = subOpen;
+        subOpen.SetActive(false); subClosedFrame = Time.frameCount;
+        bool toPause = subFrom == pause;
+        subOpen = subFrom = null;
+        if (toPause && (mm.state == MatchManager.State.Paused || mm.OverlayOpen))
+        {
+            pause.SetActive(true);
+            if (closing == confirm && quitFocus && quitFocus.activeInHierarchy) SelectButton(quitFocus); else Select(pause);
+        }
         else if (toPause) Refresh();
         else if (mm.state == MatchManager.State.Menu) { title.SetActive(true); Select(title); }
+    }
+
+    static void SelectButton(GameObject b)
+    {
+        var es = EventSystem.current; if (!es) return;
+        es.SetSelectedGameObject(null); es.SetSelectedGameObject(b);
     }
 
     // ---- behaviour ---------------------------------------------------------------------------
@@ -603,8 +916,11 @@ public class GameUI : MonoBehaviour
 
     void Play()
     {
-        if (GameConfig.kind == GameConfig.Kind.Tournament) GameConfig.stage = 0;
         if (!GameConfig.WithinBudget(true) || !GameConfig.WithinBudget(false)) return;
+        // After TROCAR ROBÔS the tournament keeps its place: the next match after a win, the same
+        // one after a loss. From setup it starts at match 1.
+        if (swapPending) { swapPending = false; if (swapNext && GameConfig.kind == GameConfig.Kind.Tournament) GameConfig.stage++; }
+        else if (GameConfig.kind == GameConfig.Kind.Tournament) GameConfig.stage = 0;
         setup.SetActive(false); robots.SetActive(false);
         mm.StartMatch();
     }
@@ -656,6 +972,7 @@ public class GameUI : MonoBehaviour
     void Refresh()
     {
         var s = mm.state;
+        TrackMatch();
         bool menu = s == MatchManager.State.Menu;
         if ((menu || s == MatchManager.State.Result) && mm.OverlayOpen) mm.CloseOverlay();
         if (menu)
@@ -669,19 +986,19 @@ public class GameUI : MonoBehaviour
                     screen.SetActive(true); RefreshSetup(); Select(screen);
                 }
             }
-            else if (!setup.activeSelf && !robots.activeSelf && !online.activeSelf && !OptionsOpen) { title.SetActive(true); Select(title); }
+            else if (!setup.activeSelf && !robots.activeSelf && !online.activeSelf && !SubOpen) { title.SetActive(true); Select(title); }
         }
         else { title.SetActive(false); setup.SetActive(false); robots.SetActive(false); online.SetActive(false); }
         hud.SetActive(!menu);
         bool overlay = mm.OverlayOpen;   // online "pause": a menu over the running game
         bool pauseWasOpen = pause.activeSelf, resultWasOpen = result.activeSelf;
         bool pauseUp = s == MatchManager.State.Paused || overlay;
-        if (OptionsOpen && optionsFrom == pause && !pauseUp) { options.SetActive(false); optionsFrom = null; }   // the match ended under OPÇÕES
-        bool underOptions = OptionsOpen && optionsFrom == pause;
+        if (SubOpen && subFrom == pause && !pauseUp) { subOpen.SetActive(false); subOpen = subFrom = null; }   // the match ended under OPÇÕES / COMO JOGAR / the question
+        bool underOptions = SubOpen && subFrom == pause;
         pause.SetActive(pauseUp && !underOptions);
         pauseTitle.text = overlay ? "MENU" : "PAUSADO";
         overlayNote.gameObject.SetActive(overlay);
-        pausePanel.sizeDelta = new Vector2(620, overlay ? 570 : 520);
+        pausePanel.sizeDelta = new Vector2(620, PausePanelH + (overlay ? OverlayExtraH : 0f));
         btnQuitMenu.SetActive(!NetSession.Online); btnLeaveMatch.SetActive(NetSession.Online);
         hudHint.text = NetSession.Online ? "Esc: menu" : "Esc: pausar";
         result.SetActive(s == MatchManager.State.Result);
@@ -797,13 +1114,18 @@ public class GameUI : MonoBehaviour
         if (tour)
         {
             var st = GameConfig.Ladder[GameConfig.stage];
-            resultInfo.text = mm.TournamentWon ? "Você venceu as 3 partidas do torneio!"
+            resultInfo.text = mm.TournamentWon ? "Você venceu as 3 partidas do torneio."
                 : "Torneio · partida " + (GameConfig.stage + 1) + " de " + GameConfig.Ladder.Length + " · " + ArenaTheme.Names[st.arena] + " (" + GameConfig.Name(st.diff) + ")";
         }
-        else resultInfo.text = one ? ArenaTheme.Names[GameConfig.arena] + " · " + GameConfig.Name(GameConfig.difficulty) : ArenaTheme.Names[GameConfig.arena];
+        else resultInfo.text = NetSession.IsClient ? "Aguardando o anfitrião: ele pode começar a revanche."
+            : one ? ArenaTheme.Names[GameConfig.arena] + " · " + GameConfig.Name(GameConfig.difficulty) : ArenaTheme.Names[GameConfig.arena];
+        resultPeriods.text = PeriodLine(periodGoals);
+        resultPeriods.gameObject.SetActive(periodGoals.Count > 0);
         btnNext.SetActive(mm.TournamentNextAvailable && !NetSession.Online);
         btnAgain.SetActive(!mm.TournamentWon && !NetSession.IsClient);
         btnAgainLabel.text = tour && !blueWon ? "TENTAR DE NOVO" : "JOGAR DE NOVO";
+        // Online the two players pick on their own screens, so a robot change goes through the menu.
+        btnSwap.SetActive(!mm.TournamentWon && !NetSession.Online);
     }
 
     public string BannerText => banners[0] != null ? banners[0].text.text : "";   // tests
@@ -836,7 +1158,7 @@ public class GameUI : MonoBehaviour
     public RectTransform BannerPlate(int i) => banners[i].plate.rectTransform;
     public string BannerTextIn(int i) => banners[i].plate.gameObject.activeSelf ? banners[i].text.text : "";
     // A menu is over the match HUD: pause, the online overlay, or OPÇÕES opened from them.
-    bool MenuCovers => pause.activeSelf || OptionsOpen && optionsFrom == pause;
+    bool MenuCovers => pause.activeSelf || SubOpen && subFrom == pause;
     // Tests: a banner plate or text, or a countdown number, is drawn right now.
     public bool BannersOrCountdownVisible
     {
@@ -938,10 +1260,12 @@ public class GameUI : MonoBehaviour
             }
 
             UpdateChip(chips[0], MatchManager.Team.Red); UpdateChip(chips[1], MatchManager.Team.Blue);
+            UpdateCards(covered);
         }
+        if (online.activeSelf && NetSession.Connecting) RefreshOnline();   // the moving dots
         if (Input.GetKeyDown(KeyCode.Escape))
         {
-            if (OptionsOpen) BackFromOptions();
+            if (SubOpen) BackFromSub();   // OPÇÕES, COMO JOGAR: back; the quit question: NÃO
             else if (setup.activeSelf) BackFromSetup();
             else if (robots.activeSelf) BackFromRobots();
             else if (online.activeSelf && !ipField.isFocused) BackFromOnline();
@@ -955,7 +1279,7 @@ public class GameUI : MonoBehaviour
         var es = EventSystem.current; if (!es) return;
         var cur = es.currentSelectedGameObject;
         if (cur && cur.activeInHierarchy) return;
-        foreach (var screen in new[] { options, pause, result, robots, setup, online, title })
+        foreach (var screen in new[] { confirm, howto, options, pause, result, robots, setup, online, title })
             if (screen.activeSelf) { Select(screen); return; }
     }
 
@@ -976,9 +1300,10 @@ public class GameUI : MonoBehaviour
         rows.Add((bg.gameObject, value, get, visible));
     }
 
-    Button Btn(Transform parent, string text, Action onClick, float w, float h, bool primary, bool ghost = false)
+    // name: the object name ("<name> Button") when the label changed but tests still find the old one.
+    Button Btn(Transform parent, string text, Action onClick, float w, float h, bool primary, bool ghost = false, string name = null)
     {
-        var img = Img(text + " Button", parent, primary ? Accent : ghost ? new Color(1, 1, 1, 0.10f) : new Color(0.20f, 0.28f, 0.42f, 1f), round);
+        var img = Img((name ?? text) + " Button", parent, primary ? Accent : ghost ? new Color(1, 1, 1, 0.10f) : new Color(0.20f, 0.28f, 0.42f, 1f), round);
         img.rectTransform.sizeDelta = new Vector2(w, h);
         var le = img.gameObject.AddComponent<LayoutElement>(); le.preferredWidth = w; le.preferredHeight = h;
         var b = img.gameObject.AddComponent<Button>();
@@ -1058,10 +1383,13 @@ public class GameUI : MonoBehaviour
     static void Fill(RectTransform rt) { rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = rt.offsetMax = Vector2.zero; }
     static void Anchor(RectTransform rt, Vector2 anchor, Vector2 pos) { rt.anchorMin = rt.anchorMax = anchor; rt.anchoredPosition = pos; }
 
-    static void Select(GameObject screen)
+    // Focus the screen's first working button (the quit question starts on NÃO).
+    void Select(GameObject screen)
     {
         var es = EventSystem.current; if (!es) return;
-        var b = screen.GetComponentInChildren<Button>();
+        Button b = null;
+        if (screen == confirm) b = confirmNo;
+        else foreach (var x in screen.GetComponentsInChildren<Button>()) if (x.interactable) { b = x; break; }
         es.SetSelectedGameObject(null);   // re-selecting the same button sends no select event, and its ring was hidden
         es.SetSelectedGameObject(b ? b.gameObject : null);
     }

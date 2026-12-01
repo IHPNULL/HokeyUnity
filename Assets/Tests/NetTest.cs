@@ -33,7 +33,7 @@ public class NetTest
         GUIUtility.systemCopyBuffer = "";
         copy.GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
         Assert.AreEqual((string)T("NetSession").GetMethod("LocalIP").Invoke(null, null), GUIUtility.systemCopyBuffer);
-        Assert.AreEqual("COPIADO!", copy.GetComponentInChildren<UnityEngine.UI.Text>().text);
+        Assert.AreEqual("COPIADO", copy.GetComponentInChildren<UnityEngine.UI.Text>().text);
         var dir = System.Environment.GetEnvironmentVariable("PROBE_DIR");
         if (dir != null) { yield return new WaitForEndOfFrame(); System.IO.File.WriteAllBytes(System.IO.Path.Combine(dir, "ui_online.png"), ScreenCapture.CaptureScreenshotAsTexture().EncodeToPNG()); }
         Session.GetType().GetMethod("Shutdown").Invoke(Session, null);

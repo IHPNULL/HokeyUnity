@@ -1,6 +1,6 @@
 {
   "name": "HockeyTests",
-  "references": ["UnityEngine.TestRunner", "UnityEditor.TestRunner", "Puckbots", "UnityEngine.UI"],
+  "references": ["UnityEngine.TestRunner", "UnityEditor.TestRunner", "Puckbots", "UnityEngine.UI", "Unity.Services.Core", "Unity.Services.Multiplayer"],
   "includePlatforms": [],
   "overrideReferences": true,
   "precompiledReferences": ["nunit.framework.dll"],
