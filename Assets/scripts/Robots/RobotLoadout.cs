@@ -120,42 +120,54 @@ public static class RobotLoadout
 
     // ---- materials ------------------------------------------------------------------------------
 
-    // G9: every light on a robot is its team colour (brand red #F24D4D / blue #4D94FF), so the
-    // brightest parts say the team, not the robot. The robot's own accent is trim only (emission
-    // 0.25). Art direction v3: flat, no glow halo, so every emission stays under the bloom
-    // threshold (1.0): lit parts read as solid colour, not as neon.
+    // G9: every light on a robot is its team colour (TeamPalette: red #F24D4D or, in Daltonismo,
+    // orange #FF9F1C / blue #4D94FF), so the brightest parts say the team, not the robot. The
+    // robot's own accent is trim only (emission 0.25) and loses saturation where it would read as
+    // the other team (TeamPalette.Trim). Art direction v3: flat, no glow halo, so every emission
+    // stays under the bloom threshold (1.0): lit parts read as solid colour, not as neon.
+    // Team materials are repainted in place when the palette changes (OPÇÕES > Cores dos times).
     public const float LightLevel = 0.8f, TrimLevel = 0.25f, MaxEmission = 1f;
-    public static Color TeamLight(bool red) => red ? MatchManager.RedColor : MatchManager.BlueColor;
+    public static Color TeamLight(bool red) => TeamPalette.Light(red);
 
     static RobotParts.Palette Palette(RobotSpec spec, bool red)
     {
-        var team = red ? new Color(0.78f, 0.06f, 0.08f) : new Color(0.06f, 0.24f, 0.95f);
-        var light = TeamLight(red);
         var acc = spec.accent;
         return new RobotParts.Palette
         {
             // Flat paint (art v3): low metal and gloss. At 0.55 / 0.82 the blue hull mirrored the arena
             // lights as a cyan-to-white streak in the chase view, which read as a glow in the puck's colour.
-            paint = Mat(team, 0.1f, 0.35f),
+            paint = TeamMat("paint", red, 0.1f, 0.35f, TeamPalette.Paint),
             gun = Mat(new Color(0.30f, 0.31f, 0.35f), 0.4f, 0.6f),
             carbon = Mat(new Color(0.035f, 0.037f, 0.045f), 0.4f, 0.72f),
             steel = Mat(new Color(0.70f, 0.72f, 0.76f), 0.6f, 0.4f),   // satin, not a mirror: the Faísca deck read as a white glare
             glass = Mat(new Color(0.02f, 0.025f, 0.035f), 0.3f, 0.95f),
-            led = Mat(light * 0.15f, 0f, 0.5f, light * LightLevel),
-            glow = Mat(light * 0.15f, 0f, 0.5f, light * LightLevel),
-            accent = Mat(acc, 0.2f, 0.7f, acc * TrimLevel),
+            led = TeamMat("led", red, 0f, 0.5f, r => TeamLight(r) * 0.15f, r => TeamLight(r) * LightLevel),
+            glow = TeamMat("glow", red, 0f, 0.5f, r => TeamLight(r) * 0.15f, r => TeamLight(r) * LightLevel),
+            accent = TeamMat("accent " + ColorUtility.ToHtmlStringRGBA(acc), red, 0.2f, 0.7f, r => TeamPalette.Trim(acc, r), r => TeamPalette.Trim(acc, r) * TrimLevel),
             rubber = Mat(new Color(0.045f, 0.045f, 0.05f), 0f, 0.35f),
             white = Mat(Color.white, 0f, 0.6f, Color.white * TrimLevel),            // headlights
             copper = Mat(new Color(0.85f, 0.45f, 0.2f), 0.9f, 0.7f),
-            flame = Mat(light, 0f, 0.5f, light * LightLevel),
+            flame = TeamMat("flame", red, 0f, 0.5f, TeamLight, r => TeamLight(r) * LightLevel),
             // Ima's pads: team colour; RobotFx pulses them 0.6..1.5x, still under the threshold.
-            magnet = Mat(light * 0.3f, 0.6f, 0.5f, light * (MaxEmission / 1.5f * 0.95f)),
+            magnet = TeamMat("magnet", red, 0.6f, 0.5f, r => TeamLight(r) * 0.3f, r => TeamLight(r) * (MaxEmission / 1.5f * 0.95f)),
         };
     }
 
     // Brake lights in the team colour too (a red flash on a blue robot read as the other team).
-    static Material BrakeOn(bool red) => Mat(TeamLight(red) * 0.3f, 0f, 0.8f, TeamLight(red) * 0.95f);
-    static Material BrakeOff(bool red) => Mat(TeamLight(red) * 0.25f, 0f, 0.8f);
+    static Material BrakeOn(bool red) => TeamMat("brake on", red, 0f, 0.8f, r => TeamLight(r) * 0.3f, r => TeamLight(r) * 0.95f);
+    static Material BrakeOff(bool red) => TeamMat("brake off", red, 0f, 0.8f, r => TeamLight(r) * 0.25f);
+
+    // One shared material per team and role, repainted in place when the palette changes.
+    static readonly Dictionary<string, Material> teamMats = new();
+    static Material TeamMat(string role, bool red, float metal, float smooth, System.Func<bool, Color> baseOf, System.Func<bool, Color> emissionOf = null)
+    {
+        string key = role + (red ? "|red" : "|blue");
+        if (teamMats.TryGetValue(key, out var m) && m) return m;
+        m = NewMat("Robot team " + role, baseOf(red), metal, smooth, emissionOf != null ? emissionOf(red) : default);
+        TeamPalette.Tint(m, red, baseOf, emissionOf);
+        teamMats[key] = m;
+        return m;
+    }
 
     static void Build(Transform root, RobotSpec spec, RobotTools tool, RobotParts.Palette p)
     {
@@ -247,7 +259,7 @@ public static class RobotLoadout
         // Tool visuals that animate.
         foreach (var f in root.GetComponentsInChildren<Renderer>(true)) if (f.name == "Flame") fx.flames.Add(f);
         foreach (var f in root.GetComponentsInChildren<Renderer>(true)) if (f.name == "Magnet") fx.magnets.Add(f);
-        if (spec.tool == RobotTool.Booster) fx.boost = BoostParticles(root);
+        if (spec.tool == RobotTool.Booster) fx.boost = BoostParticles(root, red);
     }
 
     // G9 (3): a team cue that isn't colour, flat white on the deck (the bumper top that fills the
@@ -273,9 +285,19 @@ public static class RobotLoadout
             }
         });
         RobotParts.Part(root, red ? RedMarkName : BlueMarkName, mesh, Vector3.zero, MarkMat);
+        // J3: a matte ink plate under the mark. The bare gunmetal deck mirrored the bright ice sky
+        // as pale silver, and the white bars on it nearly vanished (arena Gelo).
+        float p0 = Mathf.Max(back + 0.03f, mid - h / 2 - 0.06f), p1 = Mathf.Min(PocketBack - 0.01f, mid + h / 2 + 0.06f);
+        var plate = RobotParts.M("teamplate" + back.ToString("F2"), f =>
+            f.Flat(Vector3.forward, new Vector3(-0.48f, p0, z - 0.002f), new Vector3(0.48f, p0, z - 0.002f), new Vector3(0.48f, p1, z - 0.002f), new Vector3(-0.48f, p1, z - 0.002f)));
+        RobotParts.Part(root, MarkPlateName, plate, Vector3.zero, PlateMat);
     }
+    public const string MarkPlateName = "Team Mark Plate";
     // Paper white (#F3EFE6), lit, with only enough emission to read in the dark arena.
     static Material MarkMat => Mat(new Color(0.953f, 0.937f, 0.902f), 0f, 0.3f, new Color(0.953f, 0.937f, 0.902f) * TrimLevel);
+    // Graxa ink (#050F1F), matte: no sky reflection, so the white mark keeps its contrast on every floor.
+    public static readonly Color PlateInk = new Color(0.02f, 0.059f, 0.122f);
+    static Material PlateMat => Mat(PlateInk, 0f, 0.1f);
 
     // Slot number (1-3) on both arm tops, readable from the chase camera behind the robot. The arm
     // top is flat across and slopes down toward the nose between y = -0.55 and -0.82.
@@ -293,7 +315,9 @@ public static class RobotLoadout
     }
     static Material NumberMat => Mat(Color.white, 0f, 0.8f, Color.white * TrimLevel);
 
-    static ParticleSystem BoostParticles(Transform root)
+    // Booster exhaust: white-hot at the nozzle, fading out in the team colour (an orange plume on a
+    // blue robot read as the other team in Daltonismo).
+    static ParticleSystem BoostParticles(Transform root, bool red)
     {
         var go = new GameObject("Boost Particles"); go.transform.SetParent(root, false);
         go.transform.localPosition = new Vector3(0, Back + 0.25f, 0.06f);
@@ -302,12 +326,16 @@ public static class RobotLoadout
         ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         var main = ps.main; main.loop = true; main.playOnAwake = false; main.simulationSpace = ParticleSystemSimulationSpace.World;
         main.startLifetime = 0.25f; main.startSpeed = 500f; main.startSize = 30f; main.maxParticles = 200;
-        main.startColor = new ParticleSystem.MinMaxGradient(new Color(1f, 0.75f, 0.2f), new Color(1f, 0.35f, 0.05f));
         var em = ps.emission; em.rateOverTime = 120f; em.enabled = false;
         var shape = ps.shape; shape.shapeType = ParticleSystemShapeType.Cone; shape.angle = 12f; shape.radius = 0.12f;
-        var col = ps.colorOverLifetime; col.enabled = true;
-        var g = new Gradient(); g.SetKeys(new[] { new GradientColorKey(Color.white, 0), new GradientColorKey(new Color(1f, 0.3f, 0.1f), 1) }, new[] { new GradientAlphaKey(1, 0), new GradientAlphaKey(0, 1) });
-        col.color = g;
+        TeamPalette.Follow(ps, () =>
+        {
+            var light = TeamLight(red);
+            var m = ps.main; m.startColor = new ParticleSystem.MinMaxGradient(Color.Lerp(Color.white, light, 0.4f), light);
+            var col = ps.colorOverLifetime; col.enabled = true;
+            var g = new Gradient(); g.SetKeys(new[] { new GradientColorKey(Color.white, 0), new GradientColorKey(light, 1) }, new[] { new GradientAlphaKey(1, 0), new GradientAlphaKey(0, 1) });
+            col.color = g;
+        });
         var sz = ps.sizeOverLifetime; sz.enabled = true; sz.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0, 1, 1, 0.2f));
         var r = go.GetComponent<ParticleSystemRenderer>(); r.sharedMaterial = FxPool.Additive; r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         ps.Play();
@@ -321,12 +349,18 @@ public static class RobotLoadout
     {
         string key = c + "|" + metal + "|" + smooth + "|" + emission;
         if (mats.TryGetValue(key, out var m) && m) return m;
+        m = NewMat("Robot part", c, metal, smooth, emission);
+        mats[key] = m;
+        return m;
+    }
+
+    static Material NewMat(string name, Color c, float metal, float smooth, Color emission)
+    {
         var sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-        m = new Material(sh) { name = "Robot part" };
+        var m = new Material(sh) { name = name };
         m.SetColor("_BaseColor", c); m.SetColor("_Color", c);
         m.SetFloat("_Metallic", metal); m.SetFloat("_Smoothness", smooth);
         if (emission.maxColorComponent > 0) { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", emission); }
-        mats[key] = m;
         return m;
     }
 }

@@ -29,13 +29,16 @@ public class PlayerMarkers
             for (int i = 0; i < 4; i++) f.Poly(c, tip, q[i], q[(i + 1) % 4]);
             f.Poly(c, q);
         });
-        var col = t == 1 ? MatchManager.BlueColor : MatchManager.RedColor;
+        bool red = t == 0;
         var go = new GameObject("Player Marker", typeof(MeshFilter), typeof(MeshRenderer));
         go.layer = Layer((Team)t);
         go.transform.SetParent(parent, false);
         go.GetComponent<MeshFilter>().sharedMesh = mesh;
         var mr = go.GetComponent<MeshRenderer>();
-        mr.sharedMaterial = RobotLoadout.Mat(col, 0f, 0.5f, col * 2.5f);
+        // Its own material in the team colour (TeamPalette), repainted when the palette changes.
+        var col = TeamPalette.Light(red);
+        var mat = new Material(RobotLoadout.Mat(col, 0f, 0.5f, col * 2.5f)) { name = "Player Marker " + (red ? "Red" : "Blue") };
+        mr.sharedMaterial = TeamPalette.Tint(mat, red, TeamPalette.Light, r => TeamPalette.Light(r) * 2.5f);
         mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         go.SetActive(false);
         return go.transform;

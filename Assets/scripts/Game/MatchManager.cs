@@ -37,7 +37,9 @@ public class MatchManager : MonoBehaviour
     public event Action StateChanged;
     public event Action<Team> GoalScored;   // after the score went up (any state; only Playing starts a goal pause)
 
-    public static readonly Color RedColor = new Color(0.95f, 0.30f, 0.30f), BlueColor = new Color(0.30f, 0.58f, 1f);
+    // Team colours live in TeamPalette (Padrão / Daltonismo); these forward to it.
+    public static Color RedColor => TeamPalette.Red;
+    public static Color BlueColor => TeamPalette.Blue;
 
     SceneRefs refs;
     GameObject jogando, puckGo;
