@@ -370,6 +370,35 @@ public class MatchTest
         mm.QuitToMenu();
     }
 
+    // QA-01: a puck that slides in after the buzzer (period break, result) or during a pause scores nothing.
+    [UnityTest]
+    public IEnumerator GoalsOutsidePlayDontCount()
+    {
+        yield return Load();
+        GameConfig.players = GameConfig.Players.Two; GameConfig.kind = GameConfig.Kind.QuickMatch; GameConfig.goalsPerPeriod = 1; GameConfig.minutesPerPeriod = 5;
+        mm.StartMatch();
+        yield return WaitState("Playing", 5);
+        Blue(); yield return null;                       // blue takes period 1
+        yield return WaitState("PeriodBreak", 5);
+        Assert.IsFalse(mm.ScoreGoal(Team.Red), "period break");
+        Assert.AreEqual(0, RedGoals);
+        Assert.AreEqual("PeriodBreak", State);
+        yield return WaitState("Countdown", 5);
+        Assert.IsFalse(mm.ScoreGoal(Team.Red), "countdown");
+        yield return WaitState("Playing", 5);
+        mm.TogglePause();
+        Assert.AreEqual("Paused", State);
+        Assert.IsFalse(mm.ScoreGoal(Team.Red), "paused");
+        mm.TogglePause();
+        Blue(); yield return null;                       // blue wins the match 2 x 0
+        yield return WaitState("Result", 6);
+        int blueGoals = BlueGoals;
+        Assert.IsFalse(mm.ScoreGoal(Team.Red), "result");
+        Assert.AreEqual(0, RedGoals); Assert.AreEqual(blueGoals, BlueGoals);
+        Assert.AreEqual("Blue", mm.matchWinner.ToString());
+        mm.QuitToMenu();
+    }
+
     // G1: the MORTE SÚBITA! banner survives the switch to the countdown.
     [UnityTest]
     public IEnumerator SuddenDeathBannerShowsDuringCountdown()

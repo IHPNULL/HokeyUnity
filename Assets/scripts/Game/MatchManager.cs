@@ -474,12 +474,17 @@ public class MatchManager : MonoBehaviour
         }
     }
 
-    // The puck calls this when it enters a net. Outside play (menu backdrop, pauses) it only counts.
-    public void ScoreGoal(Team scorer)
+    // The puck calls this when it enters a net. In a match only Playing scores: a puck still sliding
+    // after the buzzer (period break, result) or during a pause changes nothing (QA-01). On the menu
+    // backdrop it only counts (the crowd cheers; the score is reset when a match starts).
+    // Returns whether the goal counted.
+    public bool ScoreGoal(Team scorer)
     {
+        if (state != State.Playing && state != State.Menu) return false;
         if (scorer == Team.Red) GoalsRed++; else GoalsBlue++;
         if (state == State.Playing) OnGoal(scorer);
         GoalScored?.Invoke(scorer);
+        return true;
     }
 
     // Online joiner (the host's snapshot) and tests: set the score without a goal moment.

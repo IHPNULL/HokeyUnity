@@ -82,6 +82,9 @@ public class RobotMotor : MonoBehaviour
 
     void FixedUpdate()
     {
+        // A stop (goal, buzzer, countdown) ends a running boost: it would otherwise keep charging
+        // the robot forward through the freeze (QA-02).
+        if (Frozen) boostUntil = 0f;
         bool boost = Boosting;
         rot = GameConfig.rotation * turnMul;
         vel = GameConfig.speed * speedMul * (boost ? 1.5f : 1f);

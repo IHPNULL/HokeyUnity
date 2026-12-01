@@ -31,11 +31,18 @@ public class NetSession : MonoBehaviour
 
     // Host: the joiner's keys.
     public readonly RemoteInput Remote = new RemoteInput();
+    // The joiner sends its keys every physics step (50/s). If they stop arriving (a network
+    // hiccup before the disconnect is noticed), the robot lets go instead of driving on the last
+    // keys it got.
     public class RemoteInput : IRobotInput
     {
-        public float Drive { get; set; }
-        public float Turn { get; set; }
-        public bool Action { get; set; }
+        public const float StaleAfter = 0.5f;   // seconds without an input message
+        float drive, turn; bool action; float at = float.NegativeInfinity;
+        bool Fresh => Time.realtimeSinceStartup - at <= StaleAfter;
+        public float Drive => Fresh ? drive : 0f;
+        public float Turn => Fresh ? turn : 0f;
+        public bool Action => Fresh && action;
+        public void Set(float d, float t, bool a) { drive = d; turn = t; action = a; at = Time.realtimeSinceStartup; }
     }
 
     NetworkManager nm; UnityTransport transport;
@@ -498,7 +505,7 @@ public class NetSession : MonoBehaviour
     {
         if (!IsHost) return;
         r.ReadValueSafe(out float drive); r.ReadValueSafe(out float turn); r.ReadValueSafe(out bool action);
-        Remote.Drive = drive; Remote.Turn = turn; Remote.Action = action;
+        Remote.Set(drive, turn, action);
     }
 
     // ---- helpers ------------------------------------------------------------------------------

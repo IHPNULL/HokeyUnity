@@ -41,10 +41,9 @@ public class Puck : MonoBehaviour
         if (!hit.TryGetComponent(out Goal goal)) return;
         if (InNet) return;      // already counted; waiting for the kickoff
         enter = true;
-        GoalsCounted++;
         var mm = MatchManager.Instance;
         bool inPlay = mm && mm.state == MatchManager.State.Playing;   // read first: the goal ends Playing
-        if (mm) mm.ScoreGoal(goal.Scorer);
+        if (!mm || mm.ScoreGoal(goal.Scorer)) GoalsCounted++;   // after the buzzer / in a pause it doesn't count
         if (inPlay)
         {
             InNet = true;

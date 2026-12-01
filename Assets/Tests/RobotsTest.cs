@@ -114,6 +114,28 @@ public class RobotsTest
         Assert.IsFalse(m.Boosting, "burst ends");
     }
 
+    // QA-02: a stop (goal, buzzer) ends a running boost; the frozen robot doesn't charge on.
+    [UnityTest]
+    public IEnumerator FreezeStopsABoost()
+    {
+        yield return Load();
+        Picks(true)[0] = "faisca";
+        yield return StartAndPlay();
+        var blue = Find("Unidadeazul"); var rb = blue.GetComponent<Rigidbody>(); var m = blue.GetComponent<RobotMotor>();
+        rb.position = new Vector3(rb.position.x, rb.position.y, 150f);   // clear lane
+        Trigger(blue);
+        for (int i = 0; i < 5; i++) yield return new WaitForFixedUpdate();
+        RobotMotor.Frozen = true;
+        yield return new WaitForFixedUpdate();
+        Assert.IsFalse(m.Boosting, "the stop ends the boost");
+        Assert.AreEqual(0f, m.Horizontal, "no drive while frozen");
+        for (int i = 0; i < 20; i++) yield return new WaitForFixedUpdate();
+        var v = rb.linearVelocity; v.y = 0;
+        Assert.Less(v.magnitude, 20f, "the frozen robot comes to rest");
+        RobotMotor.Frozen = false;
+        mm.QuitToMenu();
+    }
+
     [UnityTest]
     public IEnumerator ClawCarriesThePuckAndShootsIt()
     {
