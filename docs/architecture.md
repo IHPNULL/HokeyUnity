@@ -93,7 +93,7 @@ No code is needed.
 
 The AI (`AIRobotInput`) is hand-written steering: it gets behind the puck on the line to the goal,
 then charges. Difficulty sets its top speed, reaction delay, how far it lets the puck drift, and
-how often its no-delay keeper and dodge reflexes fire (`reflexChance`: 0.5 / 0.8 / 1 per chance)
+how often its no-delay keeper reflex fires (`reflexChance`: 0.5 / 0.8 / 1 per chance)
 and how fast it races back (`sprintFraction`: 0.7 / 0.9 / 0.9). In
 2x2 and 3x3, `MatchManager.AssignRoles` makes one robot per team the attacker and the others defenders. The
 human player switches robots with Tab or Shift.

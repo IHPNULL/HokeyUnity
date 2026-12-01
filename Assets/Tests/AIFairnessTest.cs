@@ -6,8 +6,8 @@ using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using Team = MatchManager.Team;
 
-// Sprint 4 G2 (review finding G8): on Fácil the AI's no-delay reflexes (keeper, own-goal dodge) only
-// fire on half their chances and it races back at 0.7, so a beginner can carry the puck in.
+// Sprint 4 G2 (review finding G8): on Fácil the AI's no-delay keeper reflex only
+// fires on half its chances and it races back at 0.7, so a beginner can carry the puck in.
 public class AIFairnessTest
 {
     [TearDown] public void TearDown() { Time.timeScale = 1f; RobotMotor.Frozen = false; }

@@ -6,7 +6,7 @@ using UnityEngine;
 //         if the robot is on the wrong side of the puck, swing around it instead of pushing it home.
 // Rule 2: steer toward that point, slowing down for sharp turns; back up when stuck.
 // Difficulty = top speed fraction + how late the AI sees the puck + how far it lets the puck drift
-// + how often its no-delay reflexes (keeper, own-goal dodge) fire + how fast it races back.
+// + how often its no-delay keeper reflex fires + how fast it races back.
 public class AIRobotInput : MonoBehaviour, IRobotInput
 {
     public Transform puck;
@@ -20,14 +20,16 @@ public class AIRobotInput : MonoBehaviour, IRobotInput
     public Role role = Role.Attack;
 
     public float speedFraction = 0.8f, reactionDelay = 0.18f, aimError = 40f;
-    // G8: the keeper and dodge reflexes read the real puck with no delay, so on Fácil they only fire
-    // on some chances (one roll per chance: the moment the reflex's condition starts; a condition
-    // that flickers off for under ChanceGap keeps its roll), and racing back to defend tops out at
-    // sprintFraction instead of 0.9 for everyone.
+    // G8: the keeper reflex reads the real puck with no delay, so on Fácil it only fires on some
+    // chances (one roll per chance: the moment its condition starts; a condition that flickers off
+    // for under ChanceGap keeps its roll), and racing back to defend tops out at sprintFraction
+    // instead of 0.9 for everyone. The own-goal dodge stays on at every level: it never blocks the
+    // player, it only stops the AI pushing the puck into its own net (rolling it made Fácil score
+    // on itself and stall in its own corner).
     public float reflexChance = 1f, sprintFraction = 0.9f;
     public int KeeperTriggers { get; private set; }   // keeper reflexes that fired (tests, the sim)
     public int KeeperChances { get; private set; }    // ...and the chances it had
-    bool keeperWas, keeperGo, dodgeWas, dodgeGo; float keeperEnded = -10f, dodgeEnded = -10f;
+    bool keeperWas, keeperGo; float keeperEnded = -10f;
     const float ChanceGap = 0.2f;
     public System.Func<float> Roll = () => Random.value;   // tests can make the dice fixed
 
@@ -240,12 +242,8 @@ public class AIRobotInput : MonoBehaviour, IRobotInput
             Vector3 rp = PuckPos; rp.y = 0;
             Vector3 toP = rp - me; float dp = toP.magnitude;
             Vector3 myV = body ? body.linearVelocity : Vector3.zero; myV.y = 0;
-            bool chance = !carry && dp < 260f && dp > 1f && myV.magnitude > 120f && Vector3.Dot(myV.normalized, toP / dp) > 0.5f
-                && Vector3.Dot(toP / dp, (og - rp).normalized) > 0.35f;
-            if (chance && !dodgeWas && now - dodgeEnded > ChanceGap) dodgeGo = Roll() < reflexChance;   // a new chance: one roll
-            if (!chance && dodgeWas) dodgeEnded = now;
-            dodgeWas = chance;
-            if (chance && dodgeGo)
+            if (!carry && dp < 260f && dp > 1f && myV.magnitude > 120f && Vector3.Dot(myV.normalized, toP / dp) > 0.5f
+                && Vector3.Dot(toP / dp, (og - rp).normalized) > 0.35f)
             {
                 // Go past the puck on its far side (toward our net), not into it.
                 Vector3 side = Vector3.Cross(Vector3.up, toP / dp);
