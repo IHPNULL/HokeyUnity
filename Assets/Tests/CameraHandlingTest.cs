@@ -16,7 +16,7 @@ public class CameraHandlingTest
     MatchManager mm;
     string State => mm.state.ToString();
 
-    // A scripted player: what moverp1 reads each physics step. Counts the reads (= steps).
+    // A scripted player: what RobotMotor reads each physics step. Counts the reads (= steps).
     class Pad : IRobotInput
     {
         public float drive, turn; public int turnSteps = -1;   // -1 = hold the turn
@@ -83,12 +83,12 @@ public class CameraHandlingTest
     {
         foreach (var r in mm.TeamRobots(Team.Red).Where(r => r.activeInHierarchy))
         {
-            r.GetComponent<moverp1>().enabled = false;
+            r.GetComponent<RobotMotor>().enabled = false;
             var rrb = r.GetComponent<Rigidbody>(); rrb.linearVelocity = Vector3.zero; rrb.position = W(1300, 900, rrb.position.y);
         }
         var prb = Find("PUCK").GetComponent<Rigidbody>(); prb.linearVelocity = Vector3.zero; prb.position = W(1500, -60, prb.position.y);
         var pad = new Pad();
-        Blue.GetComponent<moverp1>().input = pad;
+        Blue.GetComponent<RobotMotor>().input = pad;
         return pad;
     }
 
@@ -124,7 +124,7 @@ public class CameraHandlingTest
         Isolate(); var robot = Blue; var rig = Rig(robot); var cam = rig.transform; var rb = robot.GetComponent<Rigidbody>();
         yield return Wait(0.4f);
         float r0 = Heading(rb.rotation), c0 = CamYaw(cam);
-        typeof(moverp1).GetField("spin", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(robot.GetComponent<moverp1>(), 6f);
+        typeof(RobotMotor).GetField("spin", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(robot.GetComponent<RobotMotor>(), 6f);
         yield return Wait(0.1f);
         float dr = Mathf.Abs(Mathf.DeltaAngle(r0, Heading(robot.transform.rotation))), dc = Mathf.Abs(Mathf.DeltaAngle(c0, CamYaw(cam)));
         Debug.Log($"PROBE impact spin: robot turned {dr:F1} deg in 0.1 s, the view {dc:F1} deg");
@@ -141,7 +141,7 @@ public class CameraHandlingTest
         yield return Load(GameConfig.Players.One, GameConfig.Format.TwoVsTwo);
         var blues = mm.TeamRobots(Team.Blue);
         var oldCam = Rig(blues[mm.HumanIndex(Team.Blue)]).transform;
-        moverp1.Frozen = true;   // everyone holds still (no scrum bumping the new robot): only the switch moves the view
+        RobotMotor.Frozen = true;   // everyone holds still (no scrum bumping the new robot): only the switch moves the view
         yield return Wait(0.6f);
         Vector3 from = oldCam.position;
         mm.SwitchRobot(Team.Blue);
@@ -175,7 +175,7 @@ public class CameraHandlingTest
         float speed = Flat(blues[h].GetComponent<Rigidbody>().linearVelocity), err = (cam.position - rig.RestPosition).magnitude;
         Debug.Log($"PROBE switch: 0.8 s later {err:F0} units off the rest pose at speed {speed:F0}");
         Assert.Less(err, 20f + 0.15f * speed, "then the camera follows the new robot");
-        moverp1.Frozen = false;
+        RobotMotor.Frozen = false;
         mm.QuitToMenu(); GameConfig.format = GameConfig.Format.OneVsOne; mm.ApplyFormat();
     }
 
@@ -184,9 +184,9 @@ public class CameraHandlingTest
     public IEnumerator QuickTapTurnsLessThanAHold()
     {
         yield return Load(GameConfig.Players.One);
-        var pad = Isolate(); var robot = Blue; var rb = robot.GetComponent<Rigidbody>(); var m = robot.GetComponent<moverp1>();
+        var pad = Isolate(); var robot = Blue; var rb = robot.GetComponent<Rigidbody>(); var m = robot.GetComponent<RobotMotor>();
         Assert.IsTrue(m.RampsTurn, "the player's input ramps");
-        Assert.IsFalse(mm.TeamRobots(Team.Red)[0].GetComponent<moverp1>().RampsTurn, "AI robots don't");
+        Assert.IsFalse(mm.TeamRobots(Team.Red)[0].GetComponent<RobotMotor>().RampsTurn, "AI robots don't");
         yield return Wait(0.3f);
         float full = GameConfig.rotation * m.turnMul * Time.fixedDeltaTime / 0.02f;   // deg per step at the top rate
 

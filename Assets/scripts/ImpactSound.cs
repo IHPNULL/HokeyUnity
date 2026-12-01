@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 
 // Metal impact sounds for robots and the puck, synthesized at startup (no audio assets).
-// Added automatically to every robot (moverp1) and puck when a scene loads.
+// Added automatically to every robot (RobotMotor) and puck when a scene loads.
 [RequireComponent(typeof(AudioSource))]
 public class ImpactSound : MonoBehaviour
 {
@@ -31,8 +31,8 @@ public class ImpactSound : MonoBehaviour
 
     static void Attach()
     {
-        foreach (var r in FindObjectsByType<moverp1>(FindObjectsInactive.Include, FindObjectsSortMode.None)) Add(r.gameObject, Kind.Robot);
-        foreach (var p in FindObjectsByType<puck>(FindObjectsInactive.Include, FindObjectsSortMode.None)) Add(p.gameObject, Kind.Puck);
+        foreach (var r in FindObjectsByType<RobotMotor>(FindObjectsInactive.Include, FindObjectsSortMode.None)) Add(r.gameObject, Kind.Robot);
+        foreach (var p in FindObjectsByType<Puck>(FindObjectsInactive.Include, FindObjectsSortMode.None)) Add(p.gameObject, Kind.Puck);
     }
 
     static void Add(GameObject go, Kind k)

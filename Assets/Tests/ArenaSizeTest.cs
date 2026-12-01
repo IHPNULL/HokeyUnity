@@ -75,20 +75,20 @@ public class ArenaSizeTest
             pc.position = W(634, 400, pc.position.y); pc.linearVelocity = Vector3.zero;
             yield return new WaitForFixedUpdate();
             pc.linearVelocity = new Vector3(1300, 0, 1300) * 0.7f;   // toward the far +x/+z corner
-            int o0 = (int)T("puck").GetField("OutOfPlayCount").GetValue(null);
+            int o0 = (int)T("Puck").GetField("OutOfPlayCount").GetValue(null);
             yield return new WaitForSeconds(2f);
-            Assert.AreEqual(o0, (int)T("puck").GetField("OutOfPlayCount").GetValue(null), "corner shot stayed in play");
+            Assert.AreEqual(o0, (int)T("Puck").GetField("OutOfPlayCount").GetValue(null), "corner shot stayed in play");
             Assert.Less(pc.position.z, W(0, 910).z, "puck inside the boards");
         }
 
         // Goals count from both ends, and a puck sliding along the end boards beside a goal stays in.
         var prb = Find("PUCK").GetComponent<Rigidbody>();
-        int outBefore = (int)T("puck").GetField("OutOfPlayCount").GetValue(null);
+        int outBefore = (int)T("Puck").GetField("OutOfPlayCount").GetValue(null);
         prb.position = W(1300, 400 + 300, prb.position.y); prb.linearVelocity = Vector3.zero;
         yield return new WaitForFixedUpdate();
         prb.linearVelocity = new Vector3(1300, 0, 0);
         yield return new WaitForSeconds(1.2f);
-        Assert.AreEqual(outBefore, (int)T("puck").GetField("OutOfPlayCount").GetValue(null), "puck beside the goal stayed in play");
+        Assert.AreEqual(outBefore, (int)T("Puck").GetField("OutOfPlayCount").GetValue(null), "puck beside the goal stayed in play");
 
         foreach (var (dir, blueScores) in new[] { (1f, true), (-1f, false) })
         {

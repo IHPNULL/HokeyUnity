@@ -51,8 +51,8 @@ and 4 cascades**, up to 8 additional lights. VSync on and no target frame rate.
    should save a lot of GPU time on every platform.
 4. **MSAA 4x + HDR at render scale 1** in split screen. On mobile, use FXAA or MSAA 2x, no HDR,
    and render scale 0.8.
-5. **Per-frame CPU work that should be event-driven.** `marcadorazul` / `marcadorverm` /
-   `mostradado` update text every frame, and `GameUI` refreshes its dynamic labels every frame.
+5. **Per-frame CPU work that should be event-driven.** ~~The old score texts~~ (removed;
+   goals are a `MatchManager.GoalScored` event). `GameUI` refreshes its dynamic labels every frame.
    `MatchManager.Find`, `ArenaTheme.Cache` and `ImpactSound` scan with
    `Resources.FindObjectsOfTypeAll` / `FindObjectsByType`. Those scans only run at startup, so
    they're fine for now, but they should become direct references.

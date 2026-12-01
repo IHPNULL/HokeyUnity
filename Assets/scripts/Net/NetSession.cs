@@ -286,7 +286,7 @@ public class NetSession : MonoBehaviour
     }
 
     // cooldown: seconds left on the tool; holding: the claw has the puck; impactYaw: the impact
-    // spin in the robot's heading (moverp1.ImpactYaw), which the joiner's camera leaves out.
+    // spin in the robot's heading (RobotMotor.ImpactYaw), which the joiner's camera leaves out.
     public struct RobotState { public bool active; public Vector3 pos; public Quaternion rot; public bool boost; public float cooldown; public bool holding; public float impactYaw; }
 
     // Snapshot layout version 2: the version 1 fields, unchanged and in the same order, then a
@@ -326,7 +326,7 @@ public class NetSession : MonoBehaviour
         for (int t = 0; t < 2; t++)
             foreach (var r in mm.TeamRobots((MatchManager.Team)t))
             {
-                var rb = r.GetComponent<Rigidbody>(); var m = r.GetComponent<moverp1>();
+                var rb = r.GetComponent<Rigidbody>(); var m = r.GetComponent<RobotMotor>();
                 w.WriteValueSafe(r.activeSelf); w.WriteValueSafe(rb.position); w.WriteValueSafe(rb.rotation); w.WriteValueSafe(m && m.Boosting);
             }
         var p = mm.Puck.GetComponent<Rigidbody>();
@@ -336,7 +336,7 @@ public class NetSession : MonoBehaviour
         for (int t = 0; t < 2; t++)
             foreach (var r in mm.TeamRobots((MatchManager.Team)t))
             {
-                var tl = r.GetComponent<RobotTools>(); var m = r.GetComponent<moverp1>();
+                var tl = r.GetComponent<RobotTools>(); var m = r.GetComponent<RobotMotor>();
                 w.WriteValueSafe((byte)Mathf.Clamp(Mathf.CeilToInt((tl ? tl.Cooldown : 0f) / CooldownStep), 0, 255));
                 w.WriteValueSafe((byte)(tl && tl.Holding ? 1 : 0));
                 w.WriteValueSafe((short)Mathf.Clamp(Mathf.RoundToInt((m ? m.ImpactYaw : 0f) * 100f), short.MinValue, short.MaxValue));

@@ -75,7 +75,7 @@ public class GoalMomentShotsTest
         var red = mm.TeamRobots(Team.Red)[0].GetComponent<Rigidbody>();
         red.position = W(900, 860, red.position.y);
         var blue = mm.TeamRobots(Team.Blue)[0];
-        var pad = new Pad { drive = 1f }; blue.GetComponent<moverp1>().input = pad;
+        var pad = new Pad { drive = 1f }; blue.GetComponent<RobotMotor>().input = pad;
         t = 0; while (t < 0.3f) { t += Time.deltaTime; yield return null; }
         pad.turn = 1f;
         t = 0; while (t < 0.35f) { t += Time.deltaTime; yield return null; }
@@ -104,7 +104,7 @@ public class GoalMomentShotsTest
         // Red parked by the side boards; blue stays on its spot facing the red net. A blue shot from the slot.
         var red = mm.TeamRobots(Team.Red)[0].GetComponent<Rigidbody>();
         red.position = W(900, 860, red.position.y); red.linearVelocity = Vector3.zero;
-        moverp1.Frozen = true;
+        RobotMotor.Frozen = true;
         var prb = mm.Puck.GetComponent<Rigidbody>();
         prb.position = W(1250, 400, prb.position.y); prb.linearVelocity = Vector3.zero;
         yield return new WaitForFixedUpdate();

@@ -59,7 +59,7 @@ public class RobotsTest
     public IEnumerator LoadoutChangesMassSizeStatsAndTool()
     {
         yield return Load();
-        var blue = Find("Unidadeazul"); var rb = blue.GetComponent<Rigidbody>(); var m = blue.GetComponent<moverp1>();
+        var blue = Find("Unidadeazul"); var rb = blue.GetComponent<Rigidbody>(); var m = blue.GetComponent<RobotMotor>();
         Picks(true)[0] = "trator"; mm.ApplyLoadouts(); yield return null;
         Assert.AreEqual(13f, rb.mass, 0.01f);
         Assert.AreEqual(125f, blue.transform.lossyScale.x, 0.5f);
@@ -101,7 +101,7 @@ public class RobotsTest
         yield return Load();
         Picks(true)[0] = "faisca";
         yield return StartAndPlay();
-        var blue = Find("Unidadeazul"); var rb = blue.GetComponent<Rigidbody>(); var m = blue.GetComponent<moverp1>();
+        var blue = Find("Unidadeazul"); var rb = blue.GetComponent<Rigidbody>(); var m = blue.GetComponent<RobotMotor>();
         Trigger(blue);
         Assert.IsTrue(m.Boosting);
         rb.position = new Vector3(rb.position.x, rb.position.y, 150f);   // clear lane (the puck sits at center)
@@ -121,7 +121,7 @@ public class RobotsTest
         Picks(true)[0] = "omega";
         yield return StartAndPlay();
         var blue = Find("Unidadeazul"); var rb = blue.GetComponent<Rigidbody>(); var prb = Find("PUCK").GetComponent<Rigidbody>();
-        blue.GetComponent<moverp1>().enabled = false;   // stand in for a player driving straight
+        blue.GetComponent<RobotMotor>().enabled = false;   // stand in for a player driving straight
         rb.position = new Vector3(200, rb.position.y, 400);
         yield return new WaitForFixedUpdate();
         PuckInPocket(blue, prb);
@@ -147,7 +147,7 @@ public class RobotsTest
         Picks(true)[0] = "faisca";
         yield return StartAndPlay();
         var blue = Find("Unidadeazul"); var rb = blue.GetComponent<Rigidbody>(); var prb = Find("PUCK").GetComponent<Rigidbody>();
-        blue.GetComponent<moverp1>().enabled = false;
+        blue.GetComponent<RobotMotor>().enabled = false;
         Find("unidadeverm").SetActive(false);
         rb.position = new Vector3(200, rb.position.y, 400);
         yield return new WaitForFixedUpdate();
@@ -207,7 +207,7 @@ public class RobotsTest
         Picks(false)[0] = "canhao";
         yield return StartAndPlay();
         var red = Find("unidadeverm"); var blue = Find("Unidadeazul");
-        blue.GetComponent<moverp1>().enabled = false;
+        blue.GetComponent<RobotMotor>().enabled = false;
         var brb = blue.GetComponent<Rigidbody>(); brb.position = W(600, 850, brb.position.y);
         Time.timeScale = 3f;
         float t = 0; int score() => MatchManager.Instance.GoalsRed;
@@ -241,7 +241,7 @@ public class RobotsTest
         // Wheels roll while driving.
         yield return StartAndPlay();
         var blue = Find("Unidadeazul"); var rb = blue.GetComponent<Rigidbody>();
-        blue.GetComponent<moverp1>().enabled = false;
+        blue.GetComponent<RobotMotor>().enabled = false;
         var fx = blue.GetComponent<RobotFx>();
         float a0 = fx.WheelAngle;
         var fwd = -blue.transform.up; fwd.y = 0; fwd.Normalize();

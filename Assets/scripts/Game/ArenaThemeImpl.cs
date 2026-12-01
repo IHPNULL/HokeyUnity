@@ -32,8 +32,8 @@ public static partial class ArenaTheme
         foreach (var f in floods) { f.color = floodColor; f.intensity = floodInt; }
         RenderSettings.ambientSkyColor = amSky; RenderSettings.ambientEquatorColor = amEq; RenderSettings.ambientGroundColor = amGround;
         if (grade) { grade.colorFilter.value = gradeFilter; grade.postExposure.value = gradeExposure; }
-        puckRb.linearDamping = puck.Drag;
-        moverp1.Grip = 1f;
+        puckRb.linearDamping = Puck.Drag;
+        RobotMotor.Grip = 1f;
         iceLines.SetActive(false); pillars.SetActive(false);
 
         if (Current == 1)
@@ -43,8 +43,8 @@ public static partial class ArenaTheme
             foreach (var f in floods) f.color = new Color(0.80f, 0.90f, 1f);
             RenderSettings.ambientSkyColor = new Color(0.55f, 0.66f, 0.82f);
             if (grade) grade.colorFilter.value = new Color(0.92f, 0.97f, 1f);
-            puckRb.linearDamping = puck.IceDrag;
-            moverp1.Grip = 0.10f;
+            puckRb.linearDamping = Puck.IceDrag;
+            RobotMotor.Grip = 0.10f;
             iceLines.SetActive(true);
         }
         else if (Current == 2)

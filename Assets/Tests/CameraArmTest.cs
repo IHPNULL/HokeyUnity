@@ -14,7 +14,7 @@ public class CameraArmTest
 
     class Pad : IRobotInput { public float drive, turn; public float Drive => drive; public float Turn => turn; public bool Action => false; }
 
-    [TearDown] public void TearDown() { moverp1.Frozen = false; }
+    [TearDown] public void TearDown() { RobotMotor.Frozen = false; }
 
     IEnumerator Load(GameConfig.Format format)
     {
@@ -52,12 +52,12 @@ public class CameraArmTest
     {
         yield return Load(GameConfig.Format.OneVsOne);
         var red = mm.TeamRobots(Team.Red)[0];
-        red.GetComponent<moverp1>().enabled = false; red.GetComponent<AIRobotInput>().enabled = false;
+        red.GetComponent<RobotMotor>().enabled = false; red.GetComponent<AIRobotInput>().enabled = false;
         Place(red, Rink.W(1300, 100, red.transform.position.y), red.transform.rotation);
         var prb = mm.Puck.GetComponent<Rigidbody>(); prb.position = Rink.W(1500, -60, prb.position.y); prb.linearVelocity = Vector3.zero;
 
         var blue = mm.TeamRobots(Team.Blue)[0]; var rig = Rig(blue); var cam = rig.transform;
-        var pad = new Pad(); blue.GetComponent<moverp1>().input = pad;
+        var pad = new Pad(); blue.GetComponent<RobotMotor>().input = pad;
         // The +z side boards: find the glass face straight out from centre ice.
         Vector3 probe = new Vector3(Rink.Center.x, 60f, Rink.Center.z);
         Assert.IsTrue(Physics.Raycast(probe, Vector3.forward, out var wall, 5000f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore), "boards found");
@@ -121,7 +121,7 @@ public class CameraArmTest
     public IEnumerator CameraDoesNotSitInsideARobotBehind()
     {
         yield return Load(GameConfig.Format.OneVsOne);
-        moverp1.Frozen = true;
+        RobotMotor.Frozen = true;
         var blue = mm.TeamRobots(Team.Blue)[0]; var red = mm.TeamRobots(Team.Red)[0];
         var prb = mm.Puck.GetComponent<Rigidbody>(); prb.position = Rink.W(1500, -60, prb.position.y); prb.linearVelocity = Vector3.zero;
         Place(blue, Rink.W(400, 400, blue.transform.position.y), Facing(blue.transform.rotation, 90f));
@@ -145,7 +145,7 @@ public class CameraArmTest
     public IEnumerator LongSwitchCutsShortSwitchBlends()
     {
         yield return Load(GameConfig.Format.ThreeVsThree);
-        moverp1.Frozen = true;
+        RobotMotor.Frozen = true;
         var blues = mm.TeamRobots(Team.Blue); var prb = mm.Puck.GetComponent<Rigidbody>();
         var rot = blues[0].transform.rotation;
         Place(blues[0], Rink.W(100, 400, blues[0].transform.position.y), rot);

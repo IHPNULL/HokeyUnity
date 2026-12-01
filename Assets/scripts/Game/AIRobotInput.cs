@@ -81,7 +81,7 @@ public class AIRobotInput : MonoBehaviour, IRobotInput
     readonly Queue<(float t, Vector3 p)> seen = new Queue<(float, Vector3)>();
     Vector3 lastPos, lastSeen; float stuckTime, reverseUntil, noise;
     bool backingOut;
-    moverp1 mover;   // carrying the puck too close to (or past) the goal line: drive out to the slot first
+    RobotMotor mover;   // carrying the puck too close to (or past) the goal line: drive out to the slot first
     const float SlotDepth = 420f, TooDeep = 240f;   // distances in front of the goal along the rink axis
 
     public void SetDifficulty(GameConfig.Difficulty d)
@@ -103,7 +103,7 @@ public class AIRobotInput : MonoBehaviour, IRobotInput
 
     void FixedUpdate()
     {
-        if (puck == null || moverp1.Frozen) { Drive = Turn = 0; Action = false; stuckTime = 0; lastPos = MyPos; lastPos.y = 0; return; }
+        if (puck == null || RobotMotor.Frozen) { Drive = Turn = 0; Action = false; stuckTime = 0; lastPos = MyPos; lastPos.y = 0; return; }
         float now = Time.time;
         if (puckBody == null || puckBody.transform != puck) puckBody = puck.GetComponent<Rigidbody>();
         seen.Enqueue((now, PuckPos));
@@ -158,7 +158,7 @@ public class AIRobotInput : MonoBehaviour, IRobotInput
             Vector3 side = Vector3.Cross(Vector3.up, shotDir);
             float s = Mathf.Sign(Vector3.Dot(me - p, side)); if (s == 0) s = 1;
             // On ice the robot slides wide; give the puck a wider berth so the swing doesn't clip it toward our net.
-            float berth = Mathf.Lerp(1.55f, 1f, moverp1.Grip);
+            float berth = Mathf.Lerp(1.55f, 1f, RobotMotor.Grip);
             target = p - shotDir * 140f * berth + side * s * 170f * berth;
             if (!Clear(p, target - p, (target - p).magnitude + RobotBack)) target = p - shotDir * 140f * berth - side * s * 170f * berth;
         }
@@ -270,7 +270,7 @@ public class AIRobotInput : MonoBehaviour, IRobotInput
         if (keeper) drive = Mathf.Max(drive, 0.9f);
 
         // Swinging around the puck on low grip: ease off close to it, or the slide knocks it toward our own net.
-        if (Mode == "around" && moverp1.Grip < 0.5f && Vector3.Distance(me, p) < 320f) drive = Mathf.Min(drive, 0.55f);
+        if (Mode == "around" && RobotMotor.Grip < 0.5f && Vector3.Distance(me, p) < 320f) drive = Mathf.Min(drive, 0.55f);
 
         // Never overrun our own goal line: racing back (defend, dodge, keeper) at full speed, a robot on ice
         // (a third of the grip) slides ~400 units before it stops and shoves the puck into its own net.
@@ -281,9 +281,9 @@ public class AIRobotInput : MonoBehaviour, IRobotInput
             float vOut = Vector3.Dot(v, outward);                                   // speed toward our goal line
             if (vOut > 150f)
             {
-                if (mover == null) mover = GetComponent<moverp1>();
-                float grip = Mathf.Lerp(0.35f, 1f, moverp1.Grip) * (mover ? mover.gripMul : 1f);
-                float brake = 2.2f * GameConfig.speed * (mover ? mover.speedMul : 1f) * grip;   // moverp1 coast decel
+                if (mover == null) mover = GetComponent<RobotMotor>();
+                float grip = Mathf.Lerp(0.35f, 1f, RobotMotor.Grip) * (mover ? mover.gripMul : 1f);
+                float brake = 2.2f * GameConfig.speed * (mover ? mover.speedMul : 1f) * grip;   // RobotMotor coast decel
                 float lineRoom = Vector3.Dot(og - me, outward) - 120f;                // stop a bit in front of the line
                 if (vOut * vOut / (2f * Mathf.Max(brake, 1f)) > lineRoom && Vector3.Dot(fwd, outward) > 0f) drive = 0f;
             }

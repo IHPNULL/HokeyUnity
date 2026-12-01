@@ -3,7 +3,7 @@ using UnityEngine;
 // Tank-style robot drive with momentum: the motor pulls the robot toward the wanted speed
 // along its nose, sideways sliding is damped by tyre grip, and hits from other robots or
 // the boards are kept (the robot is shoved and recovers instead of stopping dead).
-public class moverp1 : MonoBehaviour
+public class RobotMotor : MonoBehaviour
 {
     private Rigidbody b;
 
@@ -131,7 +131,7 @@ public class moverp1 : MonoBehaviour
     // Glancing robot-on-robot hits also twist the robot a little.
     void OnCollisionEnter(Collision c)
     {
-        if (b == null || c.rigidbody == null || c.rigidbody.GetComponent<moverp1>() == null) return;
+        if (b == null || c.rigidbody == null || c.rigidbody.GetComponent<RobotMotor>() == null) return;
         Vector3 rel = c.relativeVelocity; rel.y = 0;
         if (rel.magnitude > 300f) hitUntil = Time.time + Mathf.Lerp(0.15f, 0.45f, Mathf.InverseLerp(300f, 1800f, rel.magnitude));
         Vector3 arm = c.GetContact(0).point - b.worldCenterOfMass; arm.y = 0;

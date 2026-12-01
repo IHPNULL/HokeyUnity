@@ -24,7 +24,7 @@ public class OnlineParityTest
         NetSession.TestOutbox = null;
         if (MatchManager.Instance && NetSession.IsClient) MatchManager.Instance.SetRemoteView(false);
         NetSession.SetTestRole(NetSession.Role.Offline, false);
-        moverp1.Frozen = false;
+        RobotMotor.Frozen = false;
     }
 
     // Load the scene and start a match as the host of an online game (the joiner plays red).
@@ -53,7 +53,7 @@ public class OnlineParityTest
         foreach (var t in new[] { Team.Red, Team.Blue })
             foreach (var r in mm.TeamRobots(t))
             {
-                r.GetComponent<moverp1>().enabled = false;
+                r.GetComponent<RobotMotor>().enabled = false;
                 if (r.TryGetComponent(out AIRobotInput a)) a.enabled = false;
                 var rb = r.GetComponent<Rigidbody>(); if (!rb.isKinematic) { rb.linearVelocity = Vector3.zero; rb.angularVelocity = Vector3.zero; }
             }
@@ -164,7 +164,7 @@ public class OnlineParityTest
     public IEnumerator JoinerSwitchRequestChangesHumanOnHostAndJoiner()
     {
         yield return HostMatch(GameConfig.Format.ThreeVsThree, new[] { "omega", "canhao", "ima" }, new[] { "omega", "faisca", "trator" });
-        moverp1.Frozen = true;
+        RobotMotor.Frozen = true;
         var reds = mm.TeamRobots(Team.Red);
         var prb = mm.Puck.GetComponent<Rigidbody>();
         var near = reds[2].transform.position; prb.position = new Vector3(near.x - 150f, prb.position.y, near.z); prb.linearVelocity = Vector3.zero;
@@ -185,13 +185,13 @@ public class OnlineParityTest
         NetSession.SetTestRole(NetSession.Role.Host, true);
         Assert.IsTrue(NetSession.HandleSwitchRequest(req[0]), "host switched");
         Assert.AreEqual(expect, mm.HumanIndex(Team.Red), "the red teammate nearest the puck");
-        Assert.AreSame(NetSession.Instance.Remote, reds[expect].GetComponent<moverp1>().input, "the joiner's keys drive the new robot");
+        Assert.AreSame(NetSession.Instance.Remote, reds[expect].GetComponent<RobotMotor>().input, "the joiner's keys drive the new robot");
         Assert.IsTrue(reds[0].GetComponent<AIRobotInput>().enabled, "the old robot is AI again");
         Assert.AreEqual(blueBefore, mm.HumanIndex(Team.Blue), "blue untouched");
         var after = NetSession.SnapshotBytes(mm);
 
         // Outside play the host refuses.
-        moverp1.Frozen = false;
+        RobotMotor.Frozen = false;
         mm.QuitToMenu();
         Assert.IsFalse(NetSession.HandleSwitchRequest(req[0]), "no switch in the menu");
 

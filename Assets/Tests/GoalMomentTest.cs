@@ -105,12 +105,12 @@ public class GoalMomentTest
         mm.StartMatch();
         yield return WaitState("Playing", 5);
         ParkRobots();
-        var prb = mm.Puck.GetComponent<Rigidbody>(); var pk = mm.Puck.GetComponent<puck>();
+        var prb = mm.Puck.GetComponent<Rigidbody>(); var pk = mm.Puck.GetComponent<Puck>();
         var net = SceneRefs.Current.redGoal;   // "gol": blue scores here
         var trigger = net.GetComponent<Collider>().bounds;
         prb.position = W(1250, 400, prb.position.y); prb.linearVelocity = Vector3.zero;
         yield return new WaitForFixedUpdate();
-        int counted = puck.GoalsCounted, bursts = FxPool.GoalBursts;
+        int counted = Puck.GoalsCounted, bursts = FxPool.GoalBursts;
         int poolChildren = Find("Fx Pool").transform.childCount;
         prb.linearVelocity = new Vector3(1600, 0, 0);
         float t = 0; while (mm.GoalsBlue == 0 && t < 4f) { t += Time.deltaTime; yield return null; }
@@ -163,7 +163,7 @@ public class GoalMomentTest
         prb.position = new Vector3(trigger.min.x - 60f, rest.y, trigger.center.z); prb.linearVelocity = new Vector3(1500, 0, 0);
         yield return new WaitForSeconds(0.3f);
         Assert.AreEqual(1, mm.GoalsBlue, "a puck sitting in the net doesn't score again");
-        Assert.AreEqual(counted + 1, puck.GoalsCounted, "counted once");
+        Assert.AreEqual(counted + 1, Puck.GoalsCounted, "counted once");
         Debug.Log($"PROBE rattle: puck back at {prb.position}, in trigger {trigger.Contains(prb.position)}");
         yield return new WaitForSeconds(0.3f);
         yield return Shot("d_puck_resting_in_net");
@@ -172,7 +172,7 @@ public class GoalMomentTest
         // Kickoff: the puck is back on the face-off spot and can score again.
         yield return WaitState("Countdown", 3f);
         yield return new WaitForFixedUpdate();
-        Assert.Less(Flat(prb.position - puck.originalPos), 1f, "puck at centre after kickoff");
+        Assert.Less(Flat(prb.position - Puck.originalPos), 1f, "puck at centre after kickoff");
         Assert.IsFalse(pk.InNet);
         Assert.AreEqual(1, mm.GoalsBlue);
 
@@ -203,10 +203,10 @@ public class GoalMomentTest
         ParkRobots();
         yield return new WaitForFixedUpdate();
         var prb = mm.Puck.GetComponent<Rigidbody>();
-        int outs = puck.OutOfPlayCount;
+        int outs = Puck.OutOfPlayCount;
         prb.position = new Vector3(Rink.Center.x, prb.position.y, Rink.MaxZ + 500f);   // over the side boards
         yield return new WaitForFixedUpdate(); yield return null;
-        Assert.AreEqual(outs + 1, puck.OutOfPlayCount);
+        Assert.AreEqual(outs + 1, Puck.OutOfPlayCount);
         Assert.AreEqual("Countdown", State, "a face-off, not a silent reset");
         Assert.AreEqual(1, mm.Faceoffs);
         Assert.AreEqual(MatchManager.PuckOutText, ui.BannerText, "DISCO FORA note");
@@ -219,7 +219,7 @@ public class GoalMomentTest
         Assert.AreEqual(MatchManager.FaceoffCountdownTime, mm.CountdownLength, 1e-4f, "short countdown");
         Assert.Less(Vector3.Distance(blue.transform.position, blueSpot), 5f, "blue back on its spot");
         Assert.Less(Vector3.Distance(red.transform.position, redSpot), 5f, "red back on its spot");
-        Assert.Less(Flat(prb.position - puck.originalPos), 1f, "puck on the face-off spot");
+        Assert.Less(Flat(prb.position - Puck.originalPos), 1f, "puck on the face-off spot");
         yield return new WaitForSeconds(0.3f);
         yield return Shot("d_disco_fora");
         Assert.AreEqual(MatchManager.PuckOutText, ui.BannerText, "note still up during the countdown");
@@ -239,7 +239,7 @@ public class GoalMomentTest
         yield return new WaitForFixedUpdate(); yield return null;
         Assert.AreEqual("Menu", State);
         Assert.AreEqual(0, mm.Faceoffs);
-        Assert.Less(Flat(prb.position - puck.originalPos), 1f);
+        Assert.Less(Flat(prb.position - Puck.originalPos), 1f);
     }
 
     // ---- D4 -----------------------------------------------------------------------------------

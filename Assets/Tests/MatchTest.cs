@@ -133,7 +133,7 @@ public class MatchTest
         if (spot == "center" && diff == "Medium") yield return Shot("arena_" + arena);
 
         // Idle player parked out of the way; the AI must score.
-        blue.GetComponent<moverp1>().enabled = false;
+        blue.GetComponent<RobotMotor>().enabled = false;
         var brb = blue.GetComponent<Rigidbody>(); brb.position = W(600, 850, brb.position.y);
         var prb = Find("PUCK").GetComponent<Rigidbody>();
         if (spot == "ownCorner") prb.position = W(1500, 60, prb.position.y);     // deep in the AI's own end
@@ -284,7 +284,7 @@ public class MatchTest
             yield return null;
             mats[i] = floor.sharedMaterial.name; drag[i] = puckRb.linearDamping;
             pillars[i] = Find("Fabrica Pillars").activeInHierarchy;
-            grip[i] = moverp1.Grip;
+            grip[i] = RobotMotor.Grip;
             Debug.Log($"ARENA {i}: floor={mats[i]} drag={drag[i]} pillars={pillars[i]} grip={grip[i]}");
         }
         Assert.AreNotEqual(mats[0], mats[1]); Assert.AreNotEqual(mats[0], mats[2]); Assert.AreNotEqual(mats[1], mats[2]);
@@ -293,7 +293,7 @@ public class MatchTest
         Assert.IsFalse(pillars[0]); Assert.IsFalse(pillars[1]); Assert.IsTrue(pillars[2], "factory pillars");
         ArenaTheme.Apply(0);
         Assert.AreEqual(mats[0], floor.sharedMaterial.name, "back to the classic floor");
-        Assert.AreEqual(1f, moverp1.Grip);
+        Assert.AreEqual(1f, RobotMotor.Grip);
     }
 
     [UnityTest]

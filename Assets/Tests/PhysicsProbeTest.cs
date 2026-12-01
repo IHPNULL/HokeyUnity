@@ -24,7 +24,7 @@ public class PhysicsProbeTest
         Find("JOGANDO").SetActive(true);
         puck = Find("PUCK"); red = Find("unidadeverm"); blue = Find("Unidadeazul");
         prb = puck.GetComponent<Rigidbody>();
-        foreach (var r in new[] { red, blue }) ((Behaviour)r.GetComponent(T("moverp1"))).enabled = false;
+        foreach (var r in new[] { red, blue }) ((Behaviour)r.GetComponent(T("RobotMotor"))).enabled = false;
         yield return new WaitForSeconds(1.2f); // puck settles on the ice
     }
 

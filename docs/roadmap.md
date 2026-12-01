@@ -70,7 +70,7 @@ Remove unused content to cut build size: `New Terrain 3.asset`, `terrain/`, Adam
 Today an arena is a code branch inside `ArenaThemeImpl.cs` that recolors one rink. That does not
 scale. Change to **data-driven arenas**:
 - `ArenaDef` ScriptableObject (like `RobotSpec`): id, display name, floor material, physics material,
-  puck drag, robot grip (`moverp1.Grip`), light colors, post-processing profile, music track,
+  puck drag, robot grip (`RobotMotor.Grip`), light colors, post-processing profile, music track,
   optional obstacle prefab, rink size override.
 - Each arena's props live in an additive scene or prefab loaded on match start (unloaded after), so
   memory only holds the current arena (matters on mobile).
@@ -114,8 +114,7 @@ Android (e.g. Galaxy A52) and iPhone 11, under 300 MB download, <3 s warm load.
 
 Measure first: Unity Profiler + Frame Debugger on a 3x3 match in each arena, saved as a baseline in
 `docs/performance.md`. Then:
-- **Scripts**: remove per-frame polling (`marcadorazul.cs` / `marcadorverm.cs` / `mostradado.cs`
-  update text every `Update`; switch to events from `MatchManager`). Replace
+- **Scripts**: ~~per-frame score polling~~ (done: `MatchManager.GoalScored`). Replace
   `Resources.FindObjectsOfTypeAll` and `FindObjectsByType` scans (`ArenaThemeImpl.cs:64`,
   `ImpactSound.cs:34`) with references set once. Check GC allocs per frame = 0 during play.
 - **UI**: `GameUI.cs` labels rebuilt every frame through `dyn` list — update only on change; split
@@ -138,9 +137,8 @@ Measure first: Unity Profiler + Frame Debugger on a 3x3 match in each arena, sav
 
 ## 6. Code cleanup (makes everything above easier)
 
-- Rename PT/legacy names to clear ones, one at a time with tests: `moverp1` -> `RobotMotor`,
-  `marcadorazul` / `marcadorverm` -> one `ScoreBoard`, `puck` -> `Puck`, `mostradado`.
-  Move `Assets/3D/unidade/moverp1.cs` into `Assets/scripts/Robots`.
+- ~~Rename PT/legacy names~~ (done: `RobotMotor`, `Puck`; the score lives in `MatchManager`;
+  `marcadorazul` / `marcadorverm` / `mostradado` removed).
 - Move all player-facing text into a Unity Localization string table (PT-BR only now, EN later).
 - Split `GameUI.cs` (605 lines) into one screen per class.
 - Add an assembly definition for game code (faster compiles, tests already have `HockeyTests.asmdef`).

@@ -53,7 +53,7 @@ Unity -batchmode -quit -projectPath . -executeMethod BuildMac.Development   # Bu
 |---|---|
 | `Assets/scripts/Game` | Match flow (`MatchManager`), settings (`GameConfig`), rink geometry (`Rink`, `RinkBuilder`), arenas (`ArenaTheme*`), AI, sounds |
 | `Assets/scripts/Robots` | Robot data (`RobotSpec`), how a spec is applied to a robot (`RobotLoadout`), tools (`RobotTools`), effects (`FxPool`, `RobotFx`) |
-| `Assets/3D/unidade/moverp1.cs` | Robot movement (tank drive with momentum) |
+| `Assets/scripts/Robots/RobotMotor.cs` | Robot movement (tank drive with momentum) |
 | `Assets/scripts/Net` | Online play (`NetSession`: Netcode for GameObjects, host is authoritative) |
 | `Assets/scripts/UI` | All menus and the HUD, built in code (`GameUI`) |
 | `Assets/scripts/Crowd` | Instanced crowd in the stands |

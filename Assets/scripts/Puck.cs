@@ -1,6 +1,6 @@
 ﻿using UnityEngine;
 
-public class puck : MonoBehaviour
+public class Puck : MonoBehaviour
 {
     public bool enter = false;
     // Face-off spot (follows the rink size in 3x3).

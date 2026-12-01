@@ -127,7 +127,7 @@ public class ScreensTest
         // Red parked by the side boards; a blue shot from the slot into the red net.
         var rrb = mm.TeamRobots(Team.Red)[0].GetComponent<Rigidbody>();
         rrb.position = W(900, 860, rrb.position.y); rrb.linearVelocity = Vector3.zero;
-        moverp1.Frozen = true;
+        RobotMotor.Frozen = true;
         var prb = mm.Puck.GetComponent<Rigidbody>();
         prb.position = W(1250, 400, prb.position.y); prb.linearVelocity = Vector3.zero;
         yield return new WaitForFixedUpdate();

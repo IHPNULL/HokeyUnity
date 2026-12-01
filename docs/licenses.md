@@ -18,7 +18,7 @@ scene uses, or from `Resources/`. Unity leaves unreferenced assets out of builds
 
 | Item | Status | Notes |
 |---|---|---|
-| `Assets/scripts`, `Assets/Editor`, `Assets/Tests`, `Assets/3D/unidade/moverp1.cs` | ✅ | Own code |
+| `Assets/scripts`, `Assets/Editor`, `Assets/Tests` | ✅ | Own code |
 | `ArquivosCompatilhados/` (2019 shared files) | ✅ | MIT, © italo haas pascoli. Not part of the build |
 | Unity packages (`Packages/manifest.json`) | ✅ | Unity Companion / package licenses. Netcode and Transport are fine for commercial use |
 

@@ -24,8 +24,8 @@ MENU.unity
 │        └─ GameUI (menus + HUD, uGUI built in code)
 ├── JOGANDO (arena; also the menu backdrop)
 │   ├── arena ── Plane (floor collider), policarbonato (old boards, hidden), gol / gol (1) (goal triggers)
-│   ├── unidadeverm / Unidadeazul ── moverp1, RobotTools, Camera   (+ 2 clones each for 2x2/3x3)
-│   ├── PUCK ── puck.cs (scores goals)
+│   ├── unidadeverm / Unidadeazul ── RobotMotor, RobotTools, Camera   (+ 2 clones each for 2x2/3x3)
+│   ├── PUCK ── Puck.cs (scores goals)
 │   └── Lighting, cenario externo/placar, stands (CrowdSpawner)
 └── Audio Source (music)
 ```
@@ -44,15 +44,15 @@ Menu → Countdown → Playing ⇄ GoalPause
 
 - A period ends when its clock runs out or a team reaches `GameConfig.goalsPerPeriod`. A tie goes to
   sudden death. The first team to win 2 periods wins.
-- Goals are counted by the puck's trigger hits. `puck.cs` increments the static counters
-  `marcadorazul.pontosazul` and `marcadorverm.pontosverm`. `MatchManager.CheckGoals` compares them
-  against the values it last saw.
-- A goal during play leaves the puck in the net (`puck.InNet`, damped to rest) for the goal pause,
-  and no second goal counts until `Kickoff` puts it back on the spot (`puck.Rearm`). The goal plays
+- Goals are counted by the puck's trigger hits on a `Goal` (each net's trigger, `owner` = the team
+  defending it). `Puck` calls `MatchManager.ScoreGoal(team)`, which owns `GoalsRed` / `GoalsBlue`,
+  starts the goal pause during play and raises `GoalScored` (crowd, scoreboard).
+- A goal during play leaves the puck in the net (`Puck.InNet`, damped to rest) for the goal pause,
+  and no second goal counts until `Kickoff` puts it back on the spot (`Puck.Rearm`). The goal plays
   `FxPool.GoalBurst` (flat paper confetti in the scorer's colour) and `FxPool.GoalFrameFlash`.
-- A puck that leaves the rink during play raises `puck.OutOfPlay`: the "DISCO FORA" banner and a
+- A puck that leaves the rink during play raises `Puck.OutOfPlay`: the "DISCO FORA" banner and a
   face-off with a 2 s countdown (`MatchManager.CountdownLength`).
-- `moverp1.Frozen` holds every robot still during menus, countdowns and goal pauses.
+- `RobotMotor.Frozen` holds every robot still during menus, countdowns and goal pauses.
 - UI hooks: the `StateChanged` and `Banner` events. Banners are also sent to the online peer.
 
 `GameConfig` (static) holds every menu choice: players, quick match or tournament, 1x1, 2x2 or 3x3,
@@ -75,7 +75,7 @@ current size. `MatchManager.ApplyFormat` re-runs all of this whenever the format
 | Catalog | `RobotCatalog` (in `RobotSpec.cs`) | Loads every spec from `Resources/Robots`, sorted by `order`. Team weight budget: 30 kg for 3x3, 20 kg for 2x2 (`BudgetFor`) |
 | Apply | `Robots/RobotLoadout.cs` | Takes a spec and sets the robot's mass, scale, motor multipliers, team paint, body kit, number and lights |
 | Tools | `Robots/RobotTools.cs` | Claw (cradle + shoot), Booster, Plow, Kicker, Magnets. Cooldowns |
-| Movement | `3D/unidade/moverp1.cs` | Tank drive with momentum, grip, impact spin and stun. Reads an `IRobotInput` |
+| Movement | `scripts/Robots/RobotMotor.cs` | Tank drive with momentum, grip, impact spin and stun. Reads an `IRobotInput` |
 | Input | `Game/IRobotInput.cs`, `Game/AIRobotInput.cs`, `NetSession.RemoteInput` | Keyboard, AI or network input behind one interface |
 | Effects | `Robots/FxPool.cs`, `Robots/RobotFx.cs` | Shared particle pools (sparks, skid spray, kick flash) and per-robot effects |
 
@@ -91,7 +91,7 @@ human player switches robots with Tab or Shift.
 
 `ArenaTheme.Names` (`Game/ArenaTheme.cs`) lists Clássica, Gelo and Fábrica. `ArenaThemeImpl.cs`
 re-skins the one rink at runtime. It swaps the floor material and physics material, light colors,
-ambient light, color grading, puck drag and robot grip (`moverp1.Grip`). It also turns the ice
+ambient light, color grading, puck drag and robot grip (`RobotMotor.Grip`). It also turns the ice
 lines and pillars on or off. The roadmap replaces this with data assets (`ArenaDef`).
 
 ## Online: `NetSession`

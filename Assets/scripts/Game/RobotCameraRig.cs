@@ -4,7 +4,7 @@ using UnityEngine;
 // on and off, sets its rect and culls the team's marker layer), but every LateUpdate this rig
 // overrides its world pose:
 // - follow: the robot's position and heading are followed with damping, so turns and bumps
-//   don't weld the screen to the chassis. Impact spin (moverp1.ImpactYaw) is left out of the
+//   don't weld the screen to the chassis. Impact spin (RobotMotor.ImpactYaw) is left out of the
 //   heading the camera follows: the robot visibly twists, the view catches up slowly.
 // - spring arm: a sphere-cast from above the robot to the chase spot, against the boards, the goals
 //   and other robots (not the robot itself, the puck or the markers). When it's blocked the camera
@@ -49,7 +49,7 @@ public class RobotCameraRig : MonoBehaviour
     public const float ShakeTime = 0.45f, ShakeAngle = 1.4f, ShakeFreq = 22f;
     public static bool ShakeOn = true;          // for an options toggle (roadmap: camera shake setting)
 
-    Transform robot; moverp1 mover; int team;   // 0 red, 1 blue (MatchManager.Team)
+    Transform robot; RobotMotor mover; int team;   // 0 red, 1 blue (MatchManager.Team)
     Vector3 restPos; Quaternion restRot; bool restSet;
     Vector3 followPos, lastRobotPos; float followYaw; bool hasFollow;
     float arm; bool armSet;                     // spring arm length now (world units from the pivot)
@@ -83,7 +83,7 @@ public class RobotCameraRig : MonoBehaviour
     {
         if (restSet) return;
         restPos = transform.localPosition; restRot = transform.localRotation; restSet = true;
-        mover = GetComponentInParent<moverp1>(true);
+        mover = GetComponentInParent<RobotMotor>(true);
         robot = mover ? mover.transform : transform.parent;
         team = robot && robot.name.StartsWith("unidadeverm") ? 0 : 1;
     }
@@ -265,7 +265,7 @@ public class RobotCameraRig : MonoBehaviour
             var h = hits[i]; var c = h.collider;
             if (c == null || c.transform.IsChildOf(robot)) continue; // this robot
             var rb = h.rigidbody;
-            if (rb != null && (staticOnly || rb.GetComponent<puck>() != null)) continue;   // the puck never; the low cast: only the static rink
+            if (rb != null && (staticOnly || rb.GetComponent<Puck>() != null)) continue;   // the puck never; the low cast: only the static rink
             // Already overlapping at the start: the boards / a goal mean no room at all; a robot
             // pressed against this one isn't "in the way" of the view over it.
             if (h.distance <= 0f) { if (rb == null) return 0f; continue; }

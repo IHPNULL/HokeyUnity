@@ -17,7 +17,7 @@ public class PuckPassThrough : MonoBehaviour
     {
         next = Time.time + 1f;
         if (!own) return;
-        foreach (var p in FindObjectsByType<puck>(FindObjectsSortMode.None))
+        foreach (var p in FindObjectsByType<Puck>(FindObjectsSortMode.None))
             foreach (var c in p.GetComponentsInChildren<Collider>())
                 if (c && c.enabled) Physics.IgnoreCollision(own, c, true);
     }

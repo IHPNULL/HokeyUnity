@@ -41,7 +41,7 @@ public class ImpactSoundTest
         yield return new WaitForSeconds(0.2f);
         before = (int)S("PlayCount");
         var brb = blue.GetComponent<Rigidbody>();
-        ((Behaviour)blue.GetComponent(T("moverp1"))).enabled = false; // stand in for a player driving at speed
+        ((Behaviour)blue.GetComponent(T("RobotMotor"))).enabled = false; // stand in for a player driving at speed
         brb.position = new Vector3(red.transform.position.x - 260, brb.position.y, red.transform.position.z);
         yield return new WaitForFixedUpdate();
         brb.linearVelocity = new Vector3(1400, 0, 0);

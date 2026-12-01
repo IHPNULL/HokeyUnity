@@ -100,14 +100,14 @@ public class MatchManager : MonoBehaviour
         ArenaTheme.Apply(GameConfig.arena);
         ApplyFormat();
         GameSfx.Init(gameObject);
-        puck.OutOfPlay += OnPuckOut;
+        global::Puck.OutOfPlay += OnPuckOut;
         music = refs.music;
         if (music) { music.loop = true; musicVolume = music.volume; if (!music.isPlaying) music.Play(); }
         Settings.Changed += ApplyMusicVolume;
         EnterMenu();
     }
 
-    void OnDestroy() { Settings.Changed -= ApplyMusicVolume; puck.OutOfPlay -= OnPuckOut; if (Instance == this) Instance = null; moverp1.Frozen = false; Time.timeScale = 1f; }
+    void OnDestroy() { Settings.Changed -= ApplyMusicVolume; global::Puck.OutOfPlay -= OnPuckOut; if (Instance == this) Instance = null; RobotMotor.Frozen = false; Time.timeScale = 1f; }
 
     static GameObject Clone(GameObject src, int n)
     {
@@ -177,7 +177,7 @@ public class MatchManager : MonoBehaviour
         ResetRobots(); ResetPuck();
         ResetScore();
         pendingWinner = null;
-        moverp1.Frozen = true;
+        RobotMotor.Frozen = true;
         foreach (var tm in teams) foreach (var r in tm) if (r.TryGetComponent(out AIRobotInput a)) a.enabled = false;
         SetCameras(menu: true);
         SetState(State.Menu);
@@ -229,7 +229,7 @@ public class MatchManager : MonoBehaviour
     void Kickoff(float countdown = CountdownTime)
     {
         ResetRobots(); ResetPuck();
-        moverp1.Frozen = true;
+        RobotMotor.Frozen = true;
         CountdownLength = countdown;
         NetSession.SendEvent(NetSession.Ev.Faceoff, v: countdown);
         SetState(State.Countdown);
@@ -255,7 +255,7 @@ public class MatchManager : MonoBehaviour
         if (NetSession.IsHost && t == 0 && NetSession.Instance) return NetSession.Instance.Remote;   // the joiner
         if (GameConfig.players == GameConfig.Players.One || NetSession.Online)
             return new KeyboardRobotInput(new[] { "Horizontal", "Horizontal2" }, new[] { "Vertical", "Vertical2" }, new[] { KeyCode.Space, KeyCode.Return, KeyCode.KeypadEnter });
-        var m = teams[t][0].GetComponent<moverp1>();
+        var m = teams[t][0].GetComponent<RobotMotor>();
         // Tool key: blue Space, red Enter (Mac keyboards have no right Ctrl).
         var keys = t == 1 ? new[] { KeyCode.Space } : new[] { KeyCode.Return, KeyCode.KeypadEnter, KeyCode.RightControl };
         return new KeyboardRobotInput(new[] { m.horizontal }, new[] { m.vertical }, keys);
@@ -267,7 +267,7 @@ public class MatchManager : MonoBehaviour
         human[t] = h;
         for (int i = 0; i < RobotsPerTeam; i++)
         {
-            var r = teams[t][i]; var m = r.GetComponent<moverp1>(); var a = Ai(r);
+            var r = teams[t][i]; var m = r.GetComponent<RobotMotor>(); var a = Ai(r);
             bool me = i == h;
             a.enabled = !me;
             m.input = me ? Keys(t) : a;
@@ -446,7 +446,7 @@ public class MatchManager : MonoBehaviour
             case State.Countdown:
                 int n = Mathf.CeilToInt(CountdownLength - stateTime);
                 if (n != lastBeep && n > 0) { lastBeep = n; GameSfx.Beep(); }
-                if (stateTime >= CountdownLength) { moverp1.Frozen = false; lastBeep = 0; GameSfx.Go(); SetState(State.Playing); Banner?.Invoke("VALENDO!", Color.white); }
+                if (stateTime >= CountdownLength) { RobotMotor.Frozen = false; lastBeep = 0; GameSfx.Go(); SetState(State.Playing); Banner?.Invoke("VALENDO!", Color.white); }
                 break;
 
             case State.Playing:
@@ -498,7 +498,7 @@ public class MatchManager : MonoBehaviour
         bool deciding = suddenDeath || r >= GameConfig.goalsPerPeriod || b >= GameConfig.goalsPerPeriod;
         pendingWinner = deciding ? scorer : (Team?)null;
         goalPause = deciding ? DecidingGoalPauseTime : GoalPauseTime;
-        moverp1.Frozen = true;
+        RobotMotor.Frozen = true;
         SetState(State.GoalPause);
     }
 
@@ -533,7 +533,7 @@ public class MatchManager : MonoBehaviour
     void EndPeriod(Team winner)
     {
         if (winner == Team.Red) periodsRed++; else periodsBlue++;
-        moverp1.Frozen = true;
+        RobotMotor.Frozen = true;
         GameSfx.Buzzer();
         if (periodsRed >= 2 || periodsBlue >= 2)
         {
@@ -603,9 +603,9 @@ public class MatchManager : MonoBehaviour
 
     void ResetPuck()
     {
-        var pos = puck.originalPos != Vector3.zero ? puck.originalPos : new Vector3(668.3125f, 67.53125f, 390.6067f);
+        var pos = global::Puck.originalPos != Vector3.zero ? global::Puck.originalPos : new Vector3(668.3125f, 67.53125f, 390.6067f);
         Place(puckGo, pos, puckGo.transform.rotation);
-        if (puckGo.TryGetComponent(out puck pk)) pk.Rearm();   // out of the net, scoring again
+        if (puckGo.TryGetComponent(out global::Puck pk)) pk.Rearm();   // out of the net, scoring again
     }
 
     // Each robot carries its own chase camera; the ones of the robots the players drive are on.
@@ -654,13 +654,13 @@ public class MatchManager : MonoBehaviour
             {
                 var rb = r.GetComponent<Rigidbody>();
                 rb.isKinematic = on; rb.interpolation = on ? RigidbodyInterpolation.None : RigidbodyInterpolation.Interpolate;
-                foreach (var b in new Behaviour[] { r.GetComponent<moverp1>(), r.GetComponent<RobotTools>() }) if (b) b.enabled = !on;
+                foreach (var b in new Behaviour[] { r.GetComponent<RobotMotor>(), r.GetComponent<RobotTools>() }) if (b) b.enabled = !on;
                 if (r.TryGetComponent(out AIRobotInput a)) a.enabled = false;
             }
         var prb = puckGo.GetComponent<Rigidbody>();
         prb.isKinematic = on; prb.interpolation = on ? RigidbodyInterpolation.None : RigidbodyInterpolation.Interpolate;
-        if (puckGo.TryGetComponent(out puck pk)) pk.enabled = !on;
-        if (on) { moverp1.Frozen = true; human[0] = 0; human[1] = 0; SetCameras(menu: false); }
+        if (puckGo.TryGetComponent(out global::Puck pk)) pk.enabled = !on;
+        if (on) { RobotMotor.Frozen = true; human[0] = 0; human[1] = 0; SetCameras(menu: false); }
     }
 
     public void NetApply(State s, float sTime, float clk, int per, int pr, int pb, int gr, int gb, bool sudden, Team? winner,

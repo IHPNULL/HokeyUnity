@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// The robot's tool in play, plus strength on puck hits. Reads moverp1.Action (keyboard or AI)
+// The robot's tool in play, plus strength on puck hits. Reads RobotMotor.Action (keyboard or AI)
 // and triggers on the press. Positions are in the chassis' local frame (see RobotLoadout).
 public class RobotTools : MonoBehaviour
 {
@@ -17,7 +17,7 @@ public class RobotTools : MonoBehaviour
     [System.NonSerialized] public Transform kickPlate;
     [System.NonSerialized] public List<Renderer> flames;
 
-    moverp1 mover; Rigidbody body, puckRb;
+    RobotMotor mover; Rigidbody body, puckRb;
     bool lastAction; float readyAt, kickAnimUntil, releasedAt = -10f;
     Vector3 plateRest;
 
@@ -34,13 +34,13 @@ public class RobotTools : MonoBehaviour
     public void Setup(RobotSpec s)
     {
         spec = s; readyAt = 0; Holding = false; lastAction = false;
-        mover = GetComponent<moverp1>(); body = GetComponent<Rigidbody>();
+        mover = GetComponent<RobotMotor>(); body = GetComponent<Rigidbody>();
     }
 
-    Rigidbody Puck()
+    Rigidbody FindPuck()
     {
         if (puckRb) return puckRb;
-        var p = FindAnyObjectByType<puck>(FindObjectsInactive.Exclude);
+        var p = FindAnyObjectByType<Puck>(FindObjectsInactive.Exclude);
         if (p) puckRb = p.GetComponent<Rigidbody>();
         return puckRb;
     }
@@ -52,7 +52,7 @@ public class RobotTools : MonoBehaviour
     void FixedUpdate()
     {
         if (spec == null || mover == null) return;
-        bool action = mover.Action && !moverp1.Frozen;
+        bool action = mover.Action && !RobotMotor.Frozen;
         if (action && !lastAction) Trigger();
         lastAction = action;
 
@@ -68,8 +68,8 @@ public class RobotTools : MonoBehaviour
     // Fire the tool now (the key press; tests call it directly).
     public void Trigger()
     {
-        if (Time.time < readyAt || moverp1.Frozen) return;
-        var p = Puck();
+        if (Time.time < readyAt || RobotMotor.Frozen) return;
+        var p = FindPuck();
         switch (Tool)
         {
             case RobotTool.Booster:
@@ -109,7 +109,7 @@ public class RobotTools : MonoBehaviour
     // Claw: a puck in the pocket follows the robot while it isn't turning hard or getting hit.
     void Cradle()
     {
-        var p = Puck(); if (!p || moverp1.Frozen) { Holding = false; return; }
+        var p = FindPuck(); if (!p || RobotMotor.Frozen) { Holding = false; return; }
         if (Time.time - releasedAt < ClawCooldown) { Holding = false; return; }
         Vector3 rv = body.linearVelocity; rv.y = 0;
         Vector3 pv = p.linearVelocity; pv.y = 0;
@@ -132,7 +132,7 @@ public class RobotTools : MonoBehaviour
     // Strength: harder hits on the puck from the robot's body.
     void OnCollisionEnter(Collision c)
     {
-        if (spec == null || c.rigidbody == null || c.rigidbody.GetComponent<puck>() == null) return;
+        if (spec == null || c.rigidbody == null || c.rigidbody.GetComponent<Puck>() == null) return;
         if (Mathf.Approximately(spec.strength, 1f) || Tool == RobotTool.Claw && Holding) return;
         Vector3 away = c.rigidbody.position - body.position; away.y = 0;   // robot -> puck
         float hit = c.relativeVelocity.magnitude;

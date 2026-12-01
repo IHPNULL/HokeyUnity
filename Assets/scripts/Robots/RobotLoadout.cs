@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Turns the standard chassis into a RobotSpec: stats on moverp1 / Rigidbody, body scale, the
+// Turns the standard chassis into a RobotSpec: stats on RobotMotor / Rigidbody, body scale, the
 // tool, and the detailing: team paint and materials, spinning wheels, LED strips, head and
 // brake lights and per-robot bodywork (faceted parts from RobotParts, in the chassis' local
 // frame), plus the hitbox: a few boxes on the flat Loadout frame that hug the new body.
@@ -29,7 +29,7 @@ public static class RobotLoadout
         robot.transform.localScale = tool.originalScale * spec.size;
         if (rb) rb.mass = spec.weight;
 
-        var m = robot.GetComponent<moverp1>();
+        var m = robot.GetComponent<RobotMotor>();
         if (m)
         {
             m.speedMul = spec.speed;
