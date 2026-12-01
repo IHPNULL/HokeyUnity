@@ -104,11 +104,15 @@ NetworkObjects are used. Everything goes through named custom messages:
 | Config | host → client | match settings |
 | Pick | both | robot picks |
 | Input | client → host | drive, turn, action |
-| Snapshot | host → client, 25/s | robot and puck positions, clock, score |
-| Event | host → client | banner, horn, buzzer, beep, kick, impact sounds, goal effects, face-off countdown length |
+| Switch | client → host, reliable | a robot switch request; the host checks it (in play, 2x2 / 3x3) and switches red |
+| Snapshot | host → client, 25/s | robot and puck positions, clock, score, human robots; v2 adds per robot the tool cooldown, claw holding and impact yaw (250 bytes) |
+| Event | host → client | banner, horn, buzzer, beep, kick, missed kick (only for the joiner's robot), claw grab, impact sounds, goal effects, face-off countdown length |
 
 The host is authoritative: it runs the physics, the AI and the score, and plays blue. The client
-plays red, and between snapshots it smooths the remote state (`MatchManager.SmoothRemote`).
+plays red, and between snapshots it smooths the remote state (`MatchManager.SmoothRemote`). The
+joiner's chase camera only filters that already smoothed pose lightly, and leaves out the impact
+spin the snapshot carries. Tests can't run two `NetworkManager`s in one process, so
+`NetSession.SetTestRole` and `NetSession.TestOutbox` let them drive the message handlers directly.
 
 ## UI: `GameUI`
 
@@ -121,13 +125,24 @@ Manager axes, `UI Horizontal` and `UI Vertical`, because `Horizontal` and `Verti
 robots. `SelectionRing` shows an outline on the focused button. Online, Esc opens the pause panel
 as a menu over the running match (`MatchManager.OverlayOpen`), so time doesn't stop for the other
 player. When the other player leaves, the menu opens on the online screen and shows the reason
-(`NetSession.LastDropReason`).
+(`NetSession.LastDropReason`). Tab and Shift don't switch robots while that overlay is open
+(`MatchManager.SwitchKeysLive`).
+
+In 2 Player split screen each view gets its own banner and countdown, inside that view's upper
+part, and the scoreboard sits smaller on the split line. The top view's tool chip is in its
+top-left corner, so nothing but the scoreboard touches the split line.
+
+`OPÇÕES` (from the title and the pause menu) sets the master, music and effects volumes and the
+goal camera shake. `Settings` saves them with `PlayerPrefs` on every change and loads them before
+the first scene. Esc on `OPÇÕES` goes back (`MatchManager.PauseKeyTaken` keeps it from also
+unpausing).
 
 ## Audio
 
 Sound effects are synthesized at startup, with no audio files. `GameSfx` makes the horn, buzzer and
 beeps, `ImpactSound` makes metal hits, and `CrowdSpawner` makes the crowd murmur and roar. Music
-comes from the scene's `Audio Source`.
+comes from the scene's `Audio Source`. `AudioListener.volume` is the master volume; `Settings.Music`
+scales the music source and `Settings.Effects` scales the other three.
 
 ## Tests (`Assets/Tests`)
 
@@ -141,5 +156,8 @@ comes from the scene's `Audio Source`.
 | `ImpactSoundTest` | Puck hits and robot crashes make sounds |
 | `CrowdTest` | Crowd fills the stands and cheers for the scorer |
 | `NetTest` | Hosting opens the port, online screen, a bad IP is refused |
+| `OnlineParityTest` | Joiner tool state from the snapshot, miss and grab events, joiner robot switch request, joiner camera smoothing and impact spin |
+| `CameraArmTest` | Chase camera spring arm against the boards and robots, long robot switch cuts |
 | `UITest` | Menu axes and focus ring, title name, robot select tool lines, HUD tool chip and team order, online pause menu, leaving and drop reasons |
+| `ScreensTest` | 2P banners, countdowns and chips inside their own view and off the split line, saved settings, `OPÇÕES` back paths, the online overlay note and no switching under it |
 | `InputBackendTest` | The legacy Input Manager is enabled (will change with the new Input System) |

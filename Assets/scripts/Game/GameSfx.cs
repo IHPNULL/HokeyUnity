@@ -25,15 +25,27 @@ public static class GameSfx
     static AudioClip Bank(System.Func<SoundBank, AudioClip> f, AudioClip fallback) { var b = SoundBank.Get(); var c = b ? f(b) : null; return c ? c : fallback; }
 
     public static void Kick(Vector3 at) { Play(Bank(b => b.kick, beep), 0.5f); FxPool.Flash(at, new Color(1f, 0.85f, 0.5f)); NetSession.SendEvent(NetSession.Ev.Kick, pos: at); }
-    // Local only for now: NetSession has no event for it yet.
-    public static void Whiff(Vector3 at) => Play(whiff, 0.35f);
-    public static void Grab(Vector3 at) => Play(grab, 0.45f);   // the claw catches the puck (host-local too)
+    // A missed kick is heard only by the player who drives that robot: online, a miss by the
+    // joiner's robot goes to the joiner (Ev.Whiff) and stays silent on the host. AI misses and the
+    // host's own play on the host. GameSfxHook.From names the robot (RobotTools sets it).
+    public static void Whiff(Vector3 at)
+    {
+        var mm = MatchManager.Instance; var from = GameSfxHook.From;
+        int h = mm ? mm.HumanIndex(MatchManager.Team.Red) : -1;
+        bool joiners = NetSession.IsHost && NetSession.PeerConnected && from && h >= 0 && mm.TeamRobots(MatchManager.Team.Red)[h] == from;
+        if (joiners) NetSession.SendEvent(NetSession.Ev.Whiff, pos: at); else PlayWhiff();
+    }
+    // The claw catches the puck: a puck event, so both players hear it (like a kick).
+    public static void Grab(Vector3 at) { PlayGrab(); NetSession.SendEvent(NetSession.Ev.Grab, pos: at); }
+    public static void PlayWhiff() { Whiffs++; Play(whiff, 0.35f); }
+    public static void PlayGrab() { Grabs++; Play(grab, 0.45f); }
+    public static int Whiffs, Grabs;   // played on this machine (tests)
     public static void Horn() { Play(Bank(b => b.goalHorn, horn), 0.9f); NetSession.SendEvent(NetSession.Ev.Horn); }
     public static void Buzzer() { Play(Bank(b => b.periodBuzzer, buzzer), 0.7f); NetSession.SendEvent(NetSession.Ev.Buzzer); }
     public static void Beep() { Play(Bank(b => b.countdownBeep, beep), 0.6f); NetSession.SendEvent(NetSession.Ev.Beep); }
     public static void Go() { Play(Bank(b => b.countdownGo, go), 0.7f); NetSession.SendEvent(NetSession.Ev.Go); }
 
-    static void Play(AudioClip c, float v) { if (src && c) src.PlayOneShot(c, v); }
+    static void Play(AudioClip c, float v) { if (src && c) src.PlayOneShot(c, v * Settings.Effects); }   // OPÇÕES: Efeitos
 
     static float Saw(float ph) => 2f * (ph - Mathf.Floor(ph + 0.5f));
     static float Square(float ph) => (ph - Mathf.Floor(ph)) < 0.5f ? 1f : -1f;

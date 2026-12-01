@@ -210,7 +210,12 @@ public class GoalMomentTest
         Assert.AreEqual("Countdown", State, "a face-off, not a silent reset");
         Assert.AreEqual(1, mm.Faceoffs);
         Assert.AreEqual(MatchManager.PuckOutText, ui.BannerText, "DISCO FORA note");
-        Assert.GreaterOrEqual(ui.BannerRect.anchorMin.y, 0.7f, "S5: the note sits in the top third, clear of the face-off spot");
+        for (int i = 0; i < ui.ViewCount; i++)   // 2P split: every view has its own note, in that view's top third
+        {
+            var v = ui.ViewRect(i);
+            Assert.GreaterOrEqual((ui.BannerPlate(i).anchorMin.y - v.y) / v.height, 0.7f, "S5: the note sits in the top third, clear of the face-off spot (view " + i + ")");
+            Assert.AreEqual(MatchManager.PuckOutText, ui.BannerTextIn(i), "note in view " + i);
+        }
         Assert.AreEqual(MatchManager.FaceoffCountdownTime, mm.CountdownLength, 1e-4f, "short countdown");
         Assert.Less(Vector3.Distance(blue.transform.position, blueSpot), 5f, "blue back on its spot");
         Assert.Less(Vector3.Distance(red.transform.position, redSpot), 5f, "red back on its spot");
