@@ -15,7 +15,6 @@ public class ScoreboardDisplay : MonoBehaviour
     Transform board;
     Mesh display;
     Material frameBlue, frameRed;
-    Color frameBlueBase, frameRedBase;
     Vector2 screen;
     float faceZ;
     string shown;
@@ -26,7 +25,12 @@ public class ScoreboardDisplay : MonoBehaviour
     public string Shown => shown;            // tests: last rendered state key
     public int DisplayTriangles { get; private set; }
 
-    static readonly Color BlueGlow = new Color(0.08f, 0.42f, 1f) * 2.4f, RedGlow = new Color(1f, 0.07f, 0.04f) * 2.4f, WhiteGlow = new Color(1f, 0.9f, 0.7f) * 1.7f;
+    // Team colours from TeamPalette (Padrão / Daltonismo, live).
+    static Color Glow(bool red) => TeamPalette.Glow(red) * 2.4f;
+    static Color FrameGlow(bool red) => Glow(red) * 0.6f;
+    static readonly Color WhiteGlow = new Color(1f, 0.9f, 0.7f) * 1.7f;
+    public Material FrameMaterial(bool red) => red ? frameRed : frameBlue;   // tests
+    public Material LedMaterial(bool red) => display ? board.Find("Display").GetComponent<MeshRenderer>().sharedMaterials[red ? 2 : 1] : null;
 
     void Awake()
     {
@@ -48,9 +52,8 @@ public class ScoreboardDisplay : MonoBehaviour
         float depth = b.size.z + 14f;
         faceZ = depth / 2f;
 
-        frameBlueBase = BlueGlow * 0.6f; frameRedBase = RedGlow * 0.6f;
-        frameBlue = Mat("Scoreboard Neon Blue", new Color(0.1f, 0.3f, 0.6f), 0f, 0.9f, frameBlueBase);
-        frameRed = Mat("Scoreboard Neon Red", new Color(0.6f, 0.08f, 0.06f), 0f, 0.9f, frameRedBase);
+        frameBlue = TeamPalette.Tint(Mat("Scoreboard Neon Blue", TeamPalette.Neon(false) * 0.86f, 0f, 0.9f, FrameGlow(false)), false, r => TeamPalette.Neon(r) * 0.86f, FrameGlow);
+        frameRed = TeamPalette.Tint(Mat("Scoreboard Neon Red", TeamPalette.Neon(true) * 0.86f, 0f, 0.9f, FrameGlow(true)), true, r => TeamPalette.Neon(r) * 0.86f, FrameGlow);
         var crown = Mat("Scoreboard Crown", Color.white, 0f, 0.9f, WhiteGlow * 0.8f);
         var glass = Mat("Scoreboard Screen", new Color(0.012f, 0.014f, 0.02f), 0.2f, 0.95f);
 
@@ -93,8 +96,8 @@ public class ScoreboardDisplay : MonoBehaviour
         dr.sharedMaterials = new[]
         {
             Mat("LED Off", new Color(0.05f, 0.055f, 0.07f), 0f, 0.6f, new Color(0.03f, 0.035f, 0.05f)),
-            Mat("LED Blue", new Color(0.2f, 0.5f, 1f), 0f, 0.8f, BlueGlow),
-            Mat("LED Red", new Color(1f, 0.2f, 0.15f), 0f, 0.8f, RedGlow),
+            TeamPalette.Tint(Mat("LED Blue", TeamPalette.Led(false), 0f, 0.8f, Glow(false)), false, TeamPalette.Led, Glow),
+            TeamPalette.Tint(Mat("LED Red", TeamPalette.Led(true), 0f, 0.8f, Glow(true)), true, TeamPalette.Led, Glow),
             Mat("LED White", new Color(1f, 0.95f, 0.85f), 0f, 0.8f, WhiteGlow),
         };
         Refresh(true);
@@ -145,8 +148,8 @@ public class ScoreboardDisplay : MonoBehaviour
 
         // Goal strobe on the scorer's half of the frame.
         float k = Time.time < flashUntil ? (Mathf.Repeat(Time.time * 6f, 1f) < 0.5f ? 4f : 0.6f) : 1f;
-        frameBlue.SetColor("_EmissionColor", frameBlueBase * (flashTeam == 1 ? k : 1f));
-        frameRed.SetColor("_EmissionColor", frameRedBase * (flashTeam == 0 ? k : 1f));
+        frameBlue.SetColor("_EmissionColor", FrameGlow(false) * (flashTeam == 1 ? k : 1f));
+        frameRed.SetColor("_EmissionColor", FrameGlow(true) * (flashTeam == 0 ? k : 1f));
         Refresh(false);
     }
 
