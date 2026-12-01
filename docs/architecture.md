@@ -104,11 +104,15 @@ NetworkObjects are used. Everything goes through named custom messages:
 | Config | host → client | match settings |
 | Pick | both | robot picks |
 | Input | client → host | drive, turn, action |
-| Snapshot | host → client, 25/s | robot and puck positions, clock, score |
-| Event | host → client | banner, horn, buzzer, beep, kick, impact sounds, goal effects, face-off countdown length |
+| Switch | client → host, reliable | a robot switch request; the host checks it (in play, 2x2 / 3x3) and switches red |
+| Snapshot | host → client, 25/s | robot and puck positions, clock, score, human robots; v2 adds per robot the tool cooldown, claw holding and impact yaw (250 bytes) |
+| Event | host → client | banner, horn, buzzer, beep, kick, missed kick (only for the joiner's robot), claw grab, impact sounds, goal effects, face-off countdown length |
 
 The host is authoritative: it runs the physics, the AI and the score, and plays blue. The client
-plays red, and between snapshots it smooths the remote state (`MatchManager.SmoothRemote`).
+plays red, and between snapshots it smooths the remote state (`MatchManager.SmoothRemote`). The
+joiner's chase camera only filters that already smoothed pose lightly, and leaves out the impact
+spin the snapshot carries. Tests can't run two `NetworkManager`s in one process, so
+`NetSession.SetTestRole` and `NetSession.TestOutbox` let them drive the message handlers directly.
 
 ## UI: `GameUI`
 
@@ -141,5 +145,7 @@ comes from the scene's `Audio Source`.
 | `ImpactSoundTest` | Puck hits and robot crashes make sounds |
 | `CrowdTest` | Crowd fills the stands and cheers for the scorer |
 | `NetTest` | Hosting opens the port, online screen, a bad IP is refused |
+| `OnlineParityTest` | Joiner tool state from the snapshot, miss and grab events, joiner robot switch request, joiner camera smoothing and impact spin |
+| `CameraArmTest` | Chase camera spring arm against the boards and robots, long robot switch cuts |
 | `UITest` | Menu axes and focus ring, title name, robot select tool lines, HUD tool chip and team order, online pause menu, leaving and drop reasons |
 | `InputBackendTest` | The legacy Input Manager is enabled (will change with the new Input System) |
