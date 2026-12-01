@@ -77,6 +77,16 @@ public class MatchManager : MonoBehaviour
     public float CountdownLength { get; private set; } = CountdownTime;
     public int Faceoffs { get; private set; }   // out-of-rink face-offs (tests)
     public const string PuckOutText = "DISCO FORA";
+    // A puck pinned on the boards or trapped between robots: when it has moved less than
+    // StuckDistance (~1 m) in StuckTime of play with a robot on it, face off like DISCO FORA.
+    // Only time with a robot's hull within StuckNear of the puck counts: a puck lying alone on open ice isn't stuck,
+    // someone is on the way. Host only (the joiner gets the banner and Ev.Faceoff); only in Playing,
+    // so never in a countdown (sudden death's too), a goal pause or a break.
+    public const string PuckStuckText = "DISCO PRESO";
+    public const float StuckTime = 5f, StuckDistance = 100f, StuckNear = 100f;
+    public int StuckFaceoffs { get; private set; }   // frozen-puck face-offs (tests)
+    public float StuckFor => stuckTime;              // seconds the puck has been stuck so far (tests)
+    Vector3 stuckAnchor; float stuckTime;
 
     void Awake()
     {
@@ -169,6 +179,7 @@ public class MatchManager : MonoBehaviour
     {
         roster.ResetPositions(); ResetPuck();
         RobotMotor.Frozen = true;
+        ClearStuck();
         CountdownLength = countdown;
         NetSession.SendEvent(NetSession.Ev.Faceoff, v: countdown);
         SetState(State.Countdown);
@@ -182,6 +193,36 @@ public class MatchManager : MonoBehaviour
         Faceoffs++;
         Banner?.Invoke(PuckOutText, Color.white);
         Kickoff(FaceoffCountdownTime);
+    }
+
+    void ClearStuck() { stuckTime = 0f; stuckAnchor = puckGo ? puckGo.transform.position : Vector3.zero; }
+
+    // Per Playing frame (host): has the puck been stuck long enough for a face-off?
+    void TrackStuckPuck(float dt)
+    {
+        if (NetSession.IsClient || !puckGo) return;
+        Vector3 p = puckGo.transform.position;
+        Vector3 d = p - stuckAnchor; d.y = 0f;
+        if (d.magnitude > StuckDistance) { stuckAnchor = p; stuckTime = 0f; return; }
+        if (!RobotNear(p)) return;   // alone on the ice: not stuck, the clock waits
+        stuckTime += dt;
+        if (stuckTime < StuckTime) return;
+        StuckFaceoffs++;
+        Banner?.Invoke(PuckStuckText, Color.white);
+        Kickoff(FaceoffCountdownTime);
+    }
+
+    // A robot's hull within StuckNear of the puck's centre (touching it, or nearly).
+    static readonly Collider[] nearHits = new Collider[16];
+    static bool RobotNear(Vector3 p)
+    {
+        int n = Physics.OverlapSphereNonAlloc(p, StuckNear, nearHits, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < n; i++)
+        {
+            var rb = nearHits[i].attachedRigidbody;
+            if (rb && rb.TryGetComponent(out RobotMotor _)) return true;
+        }
+        return false;
     }
 
     // Online joiner: the host's countdown length.
@@ -331,6 +372,7 @@ public class MatchManager : MonoBehaviour
             case State.Playing:
                 clock -= Time.deltaTime;   // sudden death runs its own 90 s clock
                 if (clock <= 0f) { clock = 0f; if (suddenDeath) EndSuddenDeathOnTime(); else EndPeriodOnTime(); }
+                else TrackStuckPuck(Time.deltaTime);
                 break;
 
             case State.GoalPause:

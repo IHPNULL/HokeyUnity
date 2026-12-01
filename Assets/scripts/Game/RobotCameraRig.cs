@@ -9,8 +9,10 @@ using UnityEngine;
 // - spring arm: a sphere-cast from above the robot to the chase spot, against the boards, the goals
 //   and other robots (not the robot itself, the puck or the markers). When it's blocked the camera
 //   comes in to the hit at once and eases back out slowly (ArmOutHalfLife). The shorter the arm, the
-//   higher the camera and the more it looks down at the robot (ArmRaise, ArmAimUp), so a robot
-//   backed into the boards stays in frame.
+//   more it looks down at the robot and the wider the view (ArmRaise, ArmAimUp, ArmFov), so a robot
+//   backed into the boards stays in frame with the rink ahead in view.
+// - field of view: the view's own (ViewFov: the prefab's, or MatchCameras.SplitFov in 2 Players),
+//   widening toward ArmFov with the arm; the camera's fieldOfView is written here every frame.
 // - switch: when a team's player takes another robot, the new camera starts at the old camera's
 //   pose and blends to its own over SwitchTime instead of cutting; across more than
 //   SwitchCutDistance it cuts (a blend that long would sweep the whole rink in a quarter second).
@@ -19,7 +21,7 @@ using UnityEngine;
 //   the heading comes from the snapshot (MatchManager.RemoteImpactYaw).
 // - goal: during GoalPause the view eases to a spot in front of the net that was scored in, with a
 //   short shake on the goal, and eases back to the chase view for the kickoff.
-// Only the camera transform is written (never the robot), so it doesn't fight the online joiner's
+// Only the camera (pose and field of view) is written, never the robot, so it doesn't fight the online joiner's
 // snapshot smoothing (MatchManager.SmoothRemote), which runs in Update before this.
 [DisallowMultipleComponent]
 public class RobotCameraRig : MonoBehaviour
@@ -38,10 +40,13 @@ public class RobotCameraRig : MonoBehaviour
     public const float ArmPivotUp = 0.5f;       // the cast starts above the robot: this share of the camera's height
     public const float ArmOutHalfLife = 0.15f;  // pull in at once, ease back out
     public const float ArmFlatMaxY = 100f;      // the low cast (boards only) runs at most this high: under the glass top
-    // As the arm comes in, the camera rises and pitches down onto the robot, so a robot backed into
-    // the boards stays in frame instead of the view showing floor and two arm tips.
-    public const float ArmRaise = 2.2f;         // extra height at a fully pulled-in arm, x the chase height
-    public const float ArmAimUp = 6f;           // ...looking at the robot, tipped up this much (deg): the robot sits low in the view, the ice ahead shows
+    // As the arm comes in, the camera rises a little, pitches down onto the robot and widens, so a
+    // robot backed into the boards stays in frame instead of the view showing floor and two arm
+    // tips, and the far side of the rink stays in view (pinned: ~32° down instead of sprint 3's
+    // top-down ~74°). Static so a test can render the old tuning (sprint 3: 2.2, 6°, 40°).
+    public static float ArmRaise = 0.1f;         // extra height at a fully pulled-in arm, x the chase height
+    public static float ArmAimUp = 22f;          // ...looking at the robot, tipped up this much (deg): the robot sits low in the view, the ice ahead shows
+    public static float ArmFov = 65f;            // vertical field of view at a fully pulled-in arm (never narrower than the view's own)
     public const float ArmTiltFrom = 0.1f, ArmTiltFull = 0.7f;   // rise / tilt from an arm 10 % short to fully at 70 % short (pinned at the boards ~80 %)
     public const float ArmTiltInHalfLife = 0.05f; // the rise / tilt follows the arm through a short filter (no pops)
     public const float GoalInTime = 0.7f, GoalOutTime = 0.6f;
@@ -73,6 +78,11 @@ public class RobotCameraRig : MonoBehaviour
     public bool ArmBlocked { get; private set; }  // the spring arm is shorter than the chase offset (tests)
     public float ArmLength => arm;
     public float ArmIn => armIn;
+    // Field of view: the prefab's (1 Player), or the one MatchCameras sets for the view (2 Players'
+    // short halves); it opens toward ArmFov as the arm comes in.
+    Camera cam; float prefabFov, viewFov;
+    public float PrefabFov { get { Init(); return prefabFov; } }
+    public float ViewFov { get { Init(); return viewFov > 0f ? viewFov : prefabFov; } set { Init(); viewFov = value; if (cam) cam.fieldOfView = ViewFov; } }
     // Where the camera would be if it were still welded to the robot (the prefab pose).
     public Vector3 RestPosition => robot.TransformPoint(restPos);
     public Quaternion RestRotation => robot.rotation * restRot;
@@ -83,6 +93,7 @@ public class RobotCameraRig : MonoBehaviour
     {
         if (restSet) return;
         restPos = transform.localPosition; restRot = transform.localRotation; restSet = true;
+        cam = GetComponent<Camera>(); prefabFov = cam ? cam.fieldOfView : 60f;
         mover = GetComponentInParent<RobotMotor>(true);
         robot = mover ? mover.transform : transform.parent;
         team = robot && robot.name.StartsWith("unidadeverm") ? 0 : 1;
@@ -203,6 +214,7 @@ public class RobotCameraRig : MonoBehaviour
             }
         }
         transform.SetPositionAndRotation(pos, rot);
+        if (cam) { float b = ViewFov; cam.fieldOfView = Mathf.Lerp(b, Mathf.Max(b, ArmFov), Smooth(armIn) * (1f - g)); }
     }
 
     // Spring arm: the camera sits on the line pivot -> want, no farther out than the first thing in
@@ -233,7 +245,8 @@ public class RobotCameraRig : MonoBehaviour
     }
 
     // The shorter the arm, the higher the camera and the more it looks down at the robot: at a fully
-    // pulled-in arm it sits ArmRaise x the chase height higher, looking down at the robot (ArmAimUp above it).
+    // pulled-in arm it sits ArmRaise x the chase height higher, looking down at the robot (ArmAimUp above it),
+    // with the field of view opened to ArmFov (applied at the end of LateUpdate).
     // Straight up from a spot the arm already cleared, so it never crosses the glass; through a short
     // filter, so a robot sliding past behind doesn't pop the view.
     void ArmTilt(ref Vector3 pos, ref Quaternion rot, float full, Quaternion yr, Vector3 relPos, float dt, bool reset)
