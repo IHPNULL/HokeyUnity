@@ -13,8 +13,10 @@ Online play is not compatible with v1.5.0: both players need the same version.
   another 90 s. The result screen marks periods won on shots.
 - **DISCO PRESO:** if the puck barely moves for 5 s of play (pinned on the side boards or idle in
   open ice), there's a short face-off. A scramble at a net doesn't count: that's an attack.
-- **Fairer Fácil.** On Easy the AI goalkeeper reacts less often and sprints less. It still avoids
-  scoring own goals.
+  Holding the puck still in your claw doesn't count either, for up to 8 s.
+- **Fairer Fácil.** On Easy the AI goalkeeper reacts less often and sprints less. It never knocks
+  the puck toward its own net: it goes round the puck on the net side, or slows down and waits,
+  and it holds its shot while a robot stands in the way.
 
 ### Robots
 - **Team colour on every robot:** all lights and the Ímã magnets are in the team colour, the
