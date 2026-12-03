@@ -4,6 +4,9 @@ using UnityEngine.Rendering;
 
 // Fills the stand terraces with fans (GPU-instanced baked meshes), makes the scoring team's
 // fans jump and cheer on goals, and plays a synthesized crowd murmur / roar.
+// Team shirts follow TeamPalette (Padrão / Daltonismo, live): the fans draw with runtime copies of
+// redMat / blueMat tinted by TeamPalette.Shirt, so the assets on disk are never edited. Grey fans
+// are neutral and keep greyMat.
 public class CrowdSpawner : MonoBehaviour
 {
     public Mesh idleMesh, cheerMesh;
@@ -20,6 +23,7 @@ public class CrowdSpawner : MonoBehaviour
     struct Fan { public Vector3 pos; public Quaternion rot; public float scale, phase; public int team; } // 0 red 1 blue 2 grey
     readonly List<Fan> fans = new List<Fan>();
     readonly Matrix4x4[] buf = new Matrix4x4[1023];
+    Material redShirt, blueShirt;
     MatchManager mm;
     float cheerUntil = -1f; int cheeringTeam = -1;
     AudioSource murmur, roar;
@@ -27,15 +31,38 @@ public class CrowdSpawner : MonoBehaviour
     public int FanCount => fans.Count;
     public int CheeringTeam => Time.time < cheerUntil ? cheeringTeam : -1;
 
+    // The material the fans of a team are drawn with (0 red, 1 blue, 2 grey).
+    public Material ShirtMaterial(int team) { Shirts(); return team == 0 ? redShirt : team == 1 ? blueShirt : greyMat; }
+
+    // A point on each fan's upper body (world), for the colour-blind review shots.
+    public IEnumerable<Vector3> FanChests(int team)
+    {
+        var mid = idleMesh ? idleMesh.bounds.center + Vector3.up * idleMesh.bounds.extents.y * 0.35f : Vector3.up * 1.2f;
+        foreach (var f in fans) if (f.team == team) yield return f.pos + f.rot * (mid * f.scale);
+    }
+
+    void Shirts()
+    {
+        if (redShirt || !redMat || !blueMat) return;
+        redShirt = TeamPalette.Tint(new Material(redMat) { name = "Fan shirt red (runtime)" }, true, TeamPalette.Shirt);
+        blueShirt = TeamPalette.Tint(new Material(blueMat) { name = "Fan shirt blue (runtime)" }, false, TeamPalette.Shirt);
+    }
+
     void Start()
     {
+        Shirts();
         Spawn();
         mm = MatchManager.Instance;
         if (mm) mm.GoalScored += Cheer;
         SetupAudio();
     }
 
-    void OnDestroy() { if (mm) mm.GoalScored -= Cheer; }
+    void OnDestroy()
+    {
+        if (mm) mm.GoalScored -= Cheer;
+        if (redShirt) Destroy(redShirt);   // also drops them from TeamPalette's follow list
+        if (blueShirt) Destroy(blueShirt);
+    }
 
     void Cheer(MatchManager.Team scorer) => Cheer((int)scorer);   // 0 red, 1 blue
 
@@ -81,7 +108,7 @@ public class CrowdSpawner : MonoBehaviour
         float t = Time.time;
         for (int team = 0; team < 3; team++)
         {
-            var mat = team == 0 ? redMat : team == 1 ? blueMat : greyMat;
+            var mat = ShirtMaterial(team);
             DrawGroup(team, mat, cheering, t, cheerPose: false);
             if (cheering >= 0) DrawGroup(team, mat, cheering, t, cheerPose: true);
         }

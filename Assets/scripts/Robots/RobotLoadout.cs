@@ -121,7 +121,7 @@ public static class RobotLoadout
     // ---- materials ------------------------------------------------------------------------------
 
     // G9: every light on a robot is its team colour (TeamPalette: red #F24D4D or, in Daltonismo,
-    // orange #FF9F1C / blue #4D94FF), so the brightest parts say the team, not the robot. The
+    // orange #F28C1A / blue #4D94FF), so the brightest parts say the team, not the robot. The
     // robot's own accent is trim only (emission 0.25) and loses saturation where it would read as
     // the other team (TeamPalette.Trim). Art direction v3: flat, no glow halo, so every emission
     // stays under the bloom threshold (1.0): lit parts read as solid colour, not as neon.

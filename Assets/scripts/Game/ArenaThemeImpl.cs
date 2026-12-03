@@ -99,7 +99,9 @@ public static partial class ArenaTheme
     static GameObject BuildIceLines(Transform arena)
     {
         var root = new GameObject("Gelo Markings"); root.transform.SetParent(arena, false);
-        var red = LineMat(new Color(0.85f, 0.10f, 0.12f)); var blue = LineMat(new Color(0.10f, 0.30f, 0.85f));
+        // Team hues from TeamPalette.Line (red lines turn orange in Daltonismo, live).
+        var red = TeamPalette.Tint(LineMat(TeamPalette.Line(true)), true, TeamPalette.Line);
+        var blue = TeamPalette.Tint(LineMat(TeamPalette.Line(false)), false, TeamPalette.Line);
         Strip(root.transform, "Center Line", Center.x, 16f, red);
         Strip(root.transform, "Blue Line A", Center.x - 330f, 22f, blue);
         Strip(root.transform, "Blue Line B", Center.x + 330f, 22f, blue);
@@ -112,7 +114,7 @@ public static partial class ArenaTheme
 
     static Material LineMat(Color c)
     {
-        var m = new Material(woodMat) { name = "Line" };
+        var m = new Material(woodMat) { name = "Ice Line" };
         m.SetTexture("_BaseMap", null); m.SetColor("_BaseColor", c); m.SetFloat("_Smoothness", 0.9f); m.SetFloat("_Metallic", 0f);
         return m;
     }

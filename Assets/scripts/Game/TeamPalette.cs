@@ -4,9 +4,11 @@ using UnityEngine;
 
 // Every team colour in the game, in one place (Sprint 5, J1/J2). Two schemes:
 //   Padrão     - brand red #F24D4D vs blue #4D94FF.
-//   Daltonismo - orange #FF9F1C vs the same blue: apart in hue and lightness for protan, deutan and
-//                tritan vision. The red team keeps its name (VERMELHO) in every text.
-// Text, HUD, robot lights, arena neon, the scoreboard, markers and confetti all read from here.
+//   Daltonismo - brand Laranja Trator #F28C1A vs the same blue: apart in hue and lightness for
+//                protan, deutan and tritan vision (CIEDE2000 >= 58 from the blue in each Machado
+//                2009 simulation). The red team keeps its name (VERMELHO) in every text.
+// Text, HUD, robot lights, arena neon, the scoreboard, markers, confetti, crowd shirts and the ice
+// lines all read from here.
 // Things built once (materials, UI images, particles) register with Follow() and are repainted
 // live when the scheme changes (OPÇÕES > Cores dos times).
 public static class TeamPalette
@@ -37,7 +39,7 @@ public static class TeamPalette
     static bool CB => Current == Scheme.ColourBlind;
 
     // HUD, text, robot lights, markers, confetti: the team's "light" colour (LDR).
-    public static Color Light(bool red) => red ? (CB ? new Color(1f, 0.624f, 0.11f) : new Color(0.95f, 0.30f, 0.30f)) : new Color(0.30f, 0.58f, 1f);
+    public static Color Light(bool red) => red ? (CB ? new Color(0.949f, 0.549f, 0.102f) : new Color(0.95f, 0.30f, 0.30f)) : new Color(0.30f, 0.58f, 1f);
     public static Color Red => Light(true);
     public static Color Blue => Light(false);
     public static string Hex(bool red) => ColorUtility.ToHtmlStringRGB(Light(red));
@@ -63,6 +65,15 @@ public static class TeamPalette
     // Dark banner cloth hanging from the trusses (base, emission).
     public static Color Cloth(bool red) => red ? (CB ? new Color(0.22f, 0.1f, 0.01f) : new Color(0.22f, 0.025f, 0.02f)) : new Color(0.03f, 0.08f, 0.22f);
     public static Color ClothGlow(bool red) => red ? (CB ? new Color(0.2f, 0.09f, 0.01f) : new Color(0.2f, 0.02f, 0.015f)) : new Color(0.02f, 0.06f, 0.2f);
+
+    // Fans' team shirts in the stands (whole figure, lit, no emission). Padrão = the FanRed / FanBlue
+    // assets' colours; Daltonismo = the deep robot orange.
+    public static Color Shirt(bool red) => red ? (CB ? new Color(0.88f, 0.42f, 0.0f) : new Color(0.78f, 0.1f, 0.08f)) : new Color(0.08f, 0.25f, 0.8f);
+
+    // Ice lines on Gelo drawn in a team hue (centre and goal lines red, zone lines and centre circle
+    // blue). They are rule lines, not one team's, but in Daltonismo the arena only shows the two team
+    // hues, so the red lines turn burnt orange (#CC5400, 3.3:1 on the ice, like the red's 3.9:1).
+    public static Color Line(bool red) => red ? (CB ? new Color(0.8f, 0.33f, 0.0f) : new Color(0.85f, 0.10f, 0.12f)) : new Color(0.10f, 0.30f, 0.85f);
 
     // ---- robot accent trim (J3) ------------------------------------------------------------------
 

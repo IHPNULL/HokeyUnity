@@ -139,8 +139,7 @@ public class TeamColoursTest
         Assert.AreEqual(TeamPalette.Scheme.ColourBlind, TeamPalette.Current, "Daltonismo on");
         Assert.AreEqual(1, PlayerPrefs.GetInt("opt.teamcolours", 0), "saved at once");
         StringAssert.Contains("Daltonismo", string.Join("|", row.GetComponentsInChildren<Text>().Select(t => t.text)));
-        var orange = MatchManager.RedColor;
-        Assert.Greater(orange.r, 0.95f); Assert.Greater(orange.g, 0.5f); Assert.Less(orange.b, 0.2f);   // #FF9F1C
+        Assert.AreEqual("F28C1A", TeamPalette.Hex(true), "Daltonismo red team is brand Laranja Trator #F28C1A");
         Near(new Color(0.30f, 0.58f, 1f), MatchManager.BlueColor, "blue stays blue");
         CheckEverythingFollows("Daltonismo");
         // A goal now: the banner bar and the confetti are orange.
@@ -159,6 +158,83 @@ public class TeamColoursTest
         Settings.TeamColours = TeamPalette.Scheme.Standard; Settings.Save();
         Assert.AreEqual(0, PlayerPrefs.GetInt("opt.teamcolours", 1));
         CheckEverythingFollows("Padrão again");
+    }
+
+    // ---- Sprint 6 track C: crowd shirts and rink markings -------------------------------------------
+
+    static readonly string[] RedLines = { "Center Line", "Goal Line A", "Goal Line B" };
+    static readonly string[] BlueLines = { "Blue Line A", "Blue Line B", "Center Circle" };
+
+    // The fans' team shirts, the Gelo ice lines drawn in a team hue and the goals' light strips follow
+    // OPÇÕES > Cores dos times live; grey fans, the boards and the kick plate stay as they are; the
+    // crowd's material assets are never edited.
+    [UnityTest]
+    public IEnumerator CrowdAndRinkMarkingsFollowDaltonismo()
+    {
+        yield return Load(GameConfig.Players.Two, GameConfig.Format.OneVsOne, arena: 1);
+        ArenaTheme.Apply(1);
+        Find("JOGANDO").SetActive(true);
+        yield return null; yield return null;
+        var crowd = Object.FindAnyObjectByType<CrowdSpawner>();
+        Assert.IsNotNull(crowd, "crowd in the scene");
+        Assert.Greater(crowd.FanCount, 500, "fans placed");
+        Assert.IsTrue(Find("Gelo Markings").activeInHierarchy, "Gelo lines out");
+        var assetRed = crowd.redMat.GetColor("_BaseColor"); var assetBlue = crowd.blueMat.GetColor("_BaseColor"); var grey = crowd.greyMat.GetColor("_BaseColor");
+        Color Base(Renderer r) => r.sharedMaterial.GetColor("_BaseColor");
+        Renderer R(string parent, string name) => FindIn(parent, name).GetComponent<Renderer>();
+        var kick = Base(R("Rink Boards", "Kick Plate")); var dasher = Base(R("Rink Boards", "Dasher Boards"));
+
+        void Check(string scheme)
+        {
+            foreach (var red in new[] { true, false })
+            {
+                string team = scheme + (red ? " red" : " blue");
+                var shirt = crowd.ShirtMaterial(red ? 0 : 1);
+                Assert.AreNotSame(red ? crowd.redMat : crowd.blueMat, shirt, team + ": fans draw with a runtime copy");
+                Near(TeamPalette.Shirt(red), shirt.GetColor("_BaseColor"), team + ": fan shirts");
+                foreach (var n in red ? RedLines : BlueLines) Near(TeamPalette.Line(red), Base(R("Gelo Markings", n)), team + ": ice " + n);
+                var strip = R(red ? "gol Visual" : "gol (1) Visual", "Light Strip");
+                Assert.AreSame(ArenaDressing.TeamNeon(red), strip.sharedMaterial, team + ": goal light strip is team neon");
+                Near(TeamPalette.Glow(red) * 2.6f, strip.sharedMaterial.GetColor("_EmissionColor"), team + ": goal light strip glow", 0.05f);
+                // Apart from the other team in every simulation (rendered numbers: docs/ux/2026-12-03-sprint-6.md).
+                Assert.Greater(TeamPalette.Vision.MinDelta(TeamPalette.Shirt(red), TeamPalette.Shirt(!red)), 40f, team + ": shirts apart");
+                Assert.Greater(TeamPalette.Vision.MinDelta(TeamPalette.Line(red), TeamPalette.Line(!red)), 40f, team + ": lines apart");
+            }
+            // Neutral things stay neutral.
+            Assert.AreSame(crowd.greyMat, crowd.ShirtMaterial(2), scheme + ": grey fans keep their material");
+            Near(grey, crowd.greyMat.GetColor("_BaseColor"), scheme + ": grey fans");
+            Near(kick, Base(R("Rink Boards", "Kick Plate")), scheme + ": kick plate");
+            Near(dasher, Base(R("Rink Boards", "Dasher Boards")), scheme + ": dasher boards");
+            Near(assetRed, crowd.redMat.GetColor("_BaseColor"), scheme + ": FanRed asset untouched");
+            Near(assetBlue, crowd.blueMat.GetColor("_BaseColor"), scheme + ": FanBlue asset untouched");
+        }
+
+        Check("Padrão");
+        Near(assetRed, crowd.ShirtMaterial(0).GetColor("_BaseColor"), "Padrão red shirts look as before");
+        Near(assetBlue, crowd.ShirtMaterial(1).GetColor("_BaseColor"), "Padrão blue shirts look as before");
+        Near(new Color(0.85f, 0.10f, 0.12f), Base(R("Gelo Markings", "Center Line")), "Padrão centre line as before");
+
+        // Through OPÇÕES, like a player.
+        ui.OpenOptions(Find("Title")); yield return null;
+        FindIn("Options", GameUI.TeamColoursRow).GetComponentsInChildren<Button>()[1].onClick.Invoke();
+        yield return null;
+        Assert.AreEqual(TeamPalette.Scheme.ColourBlind, TeamPalette.Current, "Daltonismo on");
+        Check("Daltonismo");
+        var orangeShirt = crowd.ShirtMaterial(0).GetColor("_BaseColor");
+        Assert.Greater(orangeShirt.g, 0.3f, "red fans wear orange"); Assert.Less(orangeShirt.b, 0.1f);
+        Assert.Greater(Base(R("Gelo Markings", "Center Line")).g, 0.25f, "centre line is orange");
+        Near(assetBlue, crowd.ShirtMaterial(1).GetColor("_BaseColor"), "blue fans stay blue");
+
+        // A crowd spawned while Daltonismo is on starts orange.
+        Find("Crowd").SetActive(false);
+        var second = Object.Instantiate(crowd.gameObject); second.SetActive(true); yield return null;
+        Near(TeamPalette.Shirt(true), second.GetComponent<CrowdSpawner>().ShirtMaterial(0).GetColor("_BaseColor"), "new crowd in Daltonismo");
+        Object.Destroy(second); Find("Crowd").SetActive(true);
+
+        FindIn("Options", GameUI.TeamColoursRow).GetComponentsInChildren<Button>()[1].onClick.Invoke();
+        yield return null;
+        Assert.AreEqual(TeamPalette.Scheme.Standard, TeamPalette.Current, "back to Padrão");
+        Check("Padrão again");
     }
 
     // ---- J3 --------------------------------------------------------------------------------------
@@ -326,6 +402,84 @@ public class TeamColoursTest
         }
         cam.ResetAspect();
         return sb.ToString();
+    }
+
+    // Sprint 6 review frames (S6_SHOT_DIR only), for tools/cvd_review.py:
+    //  - C_<tag>_arena<N>_stands: each arena from the side with the crowd in view, plus screen points of
+    //    every fan's chest per team, the ice lines and the board neon (C_<tag>_samples.json);
+    //  - C_<tag>_robot_<id>: every robot on both teams (red left, blue right), front 3/4 and from above,
+    //    so the trims can be signed off.
+    [UnityTest]
+    public IEnumerator Sprint6ReviewShots([Values] TeamPalette.Scheme scheme)
+    {
+        var dir = System.Environment.GetEnvironmentVariable("S6_SHOT_DIR");
+        if (dir == null) { Assert.Pass("no S6_SHOT_DIR"); yield break; }
+        string tag = scheme == TeamPalette.Scheme.ColourBlind ? "cb" : "std";
+        var json = new StringBuilder("{\n");
+        for (int arena = 0; arena < 3; arena++)
+        {
+            yield return Load(GameConfig.Players.Two, GameConfig.Format.OneVsOne, arena);
+            ArenaTheme.Apply(arena);
+            Find("JOGANDO").SetActive(true);
+            TeamPalette.Set(scheme);
+            yield return null; yield return null;
+            Find("UI Canvas").SetActive(false);
+            foreach (var cam0 in Object.FindObjectsByType<Camera>(FindObjectsSortMode.None)) cam0.gameObject.SetActive(false);
+            var crowd = Object.FindAnyObjectByType<CrowdSpawner>();
+            var c = Rink.Center;
+            var cam = new GameObject("Probe Cam").AddComponent<Camera>(); cam.depth = 100; cam.fieldOfView = 60; cam.farClipPlane = 20000;
+            cam.transform.position = new Vector3(c.x, 520, c.z - 1250); cam.transform.LookAt(new Vector3(c.x, 120, c.z + 500));
+            yield return new WaitForSeconds(0.3f);
+            string file = $"C_{tag}_arena{arena}_stands";
+            GoalMomentShotsTest.Shot(file, dir);
+            cam.aspect = 1600f / 900f;
+            string Pts(IEnumerable<Vector3> world) => "[" + string.Join(",", world.Select(w => cam.WorldToViewportPoint(w))
+                .Where(v => v.z > 0 && v.x > 0.01f && v.x < 0.99f && v.y > 0.01f && v.y < 0.99f)
+                .Select(v => $"[{v.x * 1600f:0},{(1f - v.y) * 900f:0}]")) + "]";
+            IEnumerable<Vector3> Along(string name, bool alongZ)
+            {
+                var g = Resources.FindObjectsOfTypeAll<GameObject>().FirstOrDefault(o => o.name == name && o.scene.IsValid() && o.activeInHierarchy);
+                if (!g) yield break;
+                var b = g.GetComponent<Renderer>().bounds;
+                for (int i = 1; i < 40; i++) yield return alongZ ? new Vector3(b.center.x, b.center.y, Mathf.Lerp(b.min.z, b.max.z, i / 40f)) : b.center;
+            }
+            json.Append($"  \"{file}.png\": {{\"red_fans\": {Pts(crowd.FanChests(0))}, \"blue_fans\": {Pts(crowd.FanChests(1))}, \"grey_fans\": {Pts(crowd.FanChests(2))}, ");
+            json.Append($"\"red_line\": {Pts(Along("Center Line", true))}, \"blue_line\": {Pts(Along("Blue Line A", true).Concat(Along("Blue Line B", true)))}}},\n");
+            cam.ResetAspect();
+            Object.Destroy(cam.gameObject);
+        }
+        // Every robot on both teams.
+        foreach (var spec in RobotCatalog.All)
+        {
+            string id = spec.id;
+            GameConfig.blueRobots = new[] { id, "faisca", "omega" }; GameConfig.redRobots = new[] { id, "canhao", "omega" };
+            yield return Load(GameConfig.Players.Two, GameConfig.Format.OneVsOne, 0);
+            ArenaTheme.Apply(0);
+            TeamPalette.Set(scheme);
+            mm.ApplyLoadouts(); yield return null;
+            Find("UI Canvas").SetActive(false);
+            var c = Rink.Center;
+            foreach (var (name, x) in new[] { ("unidadeverm", -190f), ("Unidadeazul", 190f) })
+            {
+                var r = Find(name); var rb = r.GetComponent<Rigidbody>();
+                var pos = new Vector3(c.x + x, rb.position.y, c.z);
+                var rot = Quaternion.AngleAxis(x < 0 ? 25f : -25f, Vector3.up) * Quaternion.FromToRotation(-r.transform.up, Vector3.back) * r.transform.rotation;
+                rb.position = pos; rb.rotation = rot; r.transform.SetPositionAndRotation(pos, rot);
+            }
+            { var prb = Find("PUCK").GetComponent<Rigidbody>(); var pp = new Vector3(c.x, prb.position.y, c.z - 600f); prb.position = pp; prb.transform.position = pp; }
+            foreach (var cam0 in Object.FindObjectsByType<Camera>(FindObjectsSortMode.None)) cam0.gameObject.SetActive(false);
+            var cam = new GameObject("Probe Cam").AddComponent<Camera>(); cam.depth = 100; cam.fieldOfView = 30; cam.farClipPlane = 20000;
+            foreach (var (shot, p, look) in new[] {
+                ("front", new Vector3(c.x, 260, c.z - 760), new Vector3(c.x, 30, c.z)),
+                ("above", new Vector3(c.x, 760, c.z - 160), new Vector3(c.x, 0, c.z)) })
+            {
+                cam.transform.position = p; cam.transform.LookAt(look);
+                yield return new WaitForSeconds(0.25f);
+                GoalMomentShotsTest.Shot($"C_{tag}_robot_{id}_{shot}", dir);
+            }
+            Object.Destroy(cam.gameObject);
+        }
+        System.IO.File.WriteAllText(System.IO.Path.Combine(dir, $"C_{tag}_samples.json"), json.ToString().TrimEnd(',', '\n') + "\n}\n");
     }
 
     // ---- J4 --------------------------------------------------------------------------------------
