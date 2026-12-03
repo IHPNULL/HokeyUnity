@@ -48,6 +48,8 @@ Online play is not compatible with v1.5.0: both players need the same version.
 ### Cameras
 - **2 players:** each half of the split screen has a wider view, so the puck ahead stays in sight.
 - **At the boards** the camera no longer looks straight down: the far boards stay in view.
+  Sliding or bumping along the boards no longer makes the view zoom in and out: it holds the wide
+  view for a moment, then eases back.
 
 ### Online
 - **Clear connection errors** in Portuguese that say what to do, a busy state and a cancel
