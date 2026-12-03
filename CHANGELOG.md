@@ -37,8 +37,11 @@ Online play is not compatible with v1.5.0: both players need the same version.
 - Banners shrink to fit; the periods banner stays up for 3 s.
 
 ### Options
-- **Cores dos times: Padrão / Daltonismo.** Daltonismo turns the red team orange, on the HUD,
-  robots, arena lights, scoreboard and markers. The team names stay AZUL and VERMELHO.
+- **Cores dos times: Padrão / Daltonismo.** Daltonismo turns the red team orange (brand Laranja
+  Trator #F28C1A) on the HUD, robots, arena lights, scoreboard and markers, the fans' shirts in
+  the stands, the goals' light strips and the red lines on the Gelo ice. The change shows at once,
+  even mid-match. Grey fans and the white boards stay as they are. The team names stay AZUL and
+  VERMELHO.
 - **Tela cheia: Ligada / Desligada**, saved and applied at launch.
 - The match setup (mode, format, rink, difficulty, robots) is remembered between launches.
 

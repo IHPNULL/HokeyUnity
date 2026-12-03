@@ -380,6 +380,9 @@ public static class ArenaDressing
             // Dark gunmetal frame so the neon trim reads crisply (renderers only; colliders untouched).
             foreach (var part in new[] { "Post L", "Post R", "Crossbar", "Back Top", "Base L", "Base R", "Base Back" })
             { var t = vis.transform.Find(part); if (t && t.TryGetComponent(out Renderer pr2)) pr2.sharedMaterial = metal; }
+            // The light strip over the crossbar is team-coloured (FrameRed / FrameBlue assets): team neon
+            // instead, so it follows TeamPalette (Daltonismo) like the rest of the trim.
+            { var t = vis.transform.Find("Light Strip"); if (t && t.TryGetComponent(out Renderer ls)) ls.sharedMaterial = red ? neonRed : neonBlue; }
             if (pl.size == Vector3.zero || pr.size == Vector3.zero) continue;
             float dir = vis.transform.position.x > Rink.Center.x ? -1f : 1f;   // toward the rink
             var m = new FacetMesh();
