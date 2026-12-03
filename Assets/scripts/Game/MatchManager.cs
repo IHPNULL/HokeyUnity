@@ -37,7 +37,9 @@ public class MatchManager : MonoBehaviour
     public event Action StateChanged;
     public event Action<Team> GoalScored;   // after the score went up (any state; only Playing starts a goal pause)
 
-    public static readonly Color RedColor = new Color(0.95f, 0.30f, 0.30f), BlueColor = new Color(0.30f, 0.58f, 1f);
+    // Team colours live in TeamPalette (Padrão / Daltonismo); these forward to it.
+    public static Color RedColor => TeamPalette.Red;
+    public static Color BlueColor => TeamPalette.Blue;
 
     SceneRefs refs;
     GameObject jogando, puckGo;
@@ -80,15 +82,24 @@ public class MatchManager : MonoBehaviour
     // The puck barely moved for PuckStuckTime of play (robots pinning it on the boards or in a
     // corner): a face-off, like DISCO FORA. "Barely" = it stayed within PuckStuckRadius of where it
     // stopped; a held puck that is carried around keeps moving. Not near a net: a scramble at the
-    // net or beside it is an attack (they often end in a goal), not a stall.
+    // net or beside it is an attack (they often end in a goal), not a stall. The net area is a circle
+    // cut to NetAreaHalfWidth across the rink, so the corners of the big rink stay outside it.
     public const string PuckStuckText = "DISCO PRESO";
-    public const float PuckStuckRadius = 120f, NetAreaRadius = 450f;
+    public const float PuckStuckRadius = 120f, NetAreaRadius = 450f, NetAreaHalfWidth = 300f;
     public const float DefaultPuckStuckTime = 5f;
     public static float PuckStuckTime = DefaultPuckStuckTime;   // tests may shorten it
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics() => PuckStuckTime = DefaultPuckStuckTime;   // Play Mode without a domain reload
     public int StuckFaceoffs { get; private set; }   // tests
-    Vector3 stuckAt; float stuckFor;
+    // A player holding the puck still in a claw isn't a stall: while a human-driven robot has the
+    // puck in its claw (RobotTools.InClaw) the stuck timer stops. Only for HeldPuckPause seconds at
+    // one spot, so a held puck still faces off after HeldPuckPause + PuckStuckTime (13 s); letting
+    // go and grabbing it again at the same spot doesn't restart that. AI robots get no pause.
+    public const float HeldPuckPause = 8f;
+    Vector3 stuckAt; float stuckFor, heldFor;
+    public float StuckFor => stuckFor;                      // seconds the puck has been still so far (tests)
+    public float HeldFor => heldFor;                        // seconds a player has held it still at this spot (tests)
+    public static float StuckTime => PuckStuckTime;
 
     void Awake()
     {
@@ -179,7 +190,7 @@ public class MatchManager : MonoBehaviour
 
     void Kickoff(float countdown = CountdownTime)
     {
-        stuckFor = 0f;
+        stuckFor = heldFor = 0f;
         roster.ResetPositions(); ResetPuck();
         RobotMotor.Frozen = true;
         CountdownLength = countdown;
@@ -197,18 +208,34 @@ public class MatchManager : MonoBehaviour
         Kickoff(FaceoffCountdownTime);
     }
 
-    internal static bool NearNet(Vector3 p) => Vector3.Distance(p, Rink.BlueGoal) < NetAreaRadius || Vector3.Distance(p, Rink.RedGoal) < NetAreaRadius;
+    internal static bool NearNet(Vector3 p) => InNetArea(p, Rink.BlueGoal) || InNetArea(p, Rink.RedGoal);
+    static bool InNetArea(Vector3 p, Vector3 goal) =>
+        Mathf.Abs(p.z - goal.z) < NetAreaHalfWidth && Vector3.Distance(new Vector3(p.x, 0f, p.z), new Vector3(goal.x, 0f, goal.z)) < NetAreaRadius;
 
     void TrackStuckPuck()
     {
         var p = puckGo.transform.position; p.y = 0f;
-        if (NearNet(p)) { stuckFor = 0f; return; }
-        if (stuckFor <= 0f || Vector3.Distance(p, stuckAt) > PuckStuckRadius) { stuckAt = p; stuckFor = Time.fixedDeltaTime; return; }
+        if (NearNet(p)) { stuckFor = 0f; heldFor = 0f; return; }
+        if (stuckFor <= 0f || Vector3.Distance(p, stuckAt) > PuckStuckRadius) { stuckAt = p; stuckFor = Time.fixedDeltaTime; heldFor = 0f; return; }
+        if (HumanHoldsPuck() && heldFor < HeldPuckPause) { heldFor += Time.fixedDeltaTime; return; }
         stuckFor += Time.fixedDeltaTime;
         if (stuckFor < PuckStuckTime) return;
         StuckFaceoffs++;
         Banner?.Invoke(PuckStuckText, Color.white);
         Kickoff(FaceoffCountdownTime);
+    }
+
+    // A robot a player drives (keyboard, or the online joiner's on the host) has the puck in its claw.
+    bool HumanHoldsPuck()
+    {
+        for (int t = 0; t < 2; t++)
+        {
+            int h = roster.Human(t);
+            if (h < 0 || h >= RobotsPerTeam) continue;
+            var r = roster.Robot(t, h);
+            if (r.activeInHierarchy && r.TryGetComponent(out RobotTools tl) && tl.InClaw) return true;
+        }
+        return false;
     }
 
     // Online joiner: the host's countdown length.

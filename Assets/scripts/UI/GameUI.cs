@@ -226,7 +226,8 @@ public class GameUI : MonoBehaviour
             var v = c.GetComponent<VerticalLayoutGroup>(); v.spacing = 6; v.childAlignment = TextAnchor.UpperCenter;
             v.childControlWidth = v.childControlHeight = true; v.childForceExpandWidth = v.childForceExpandHeight = false;
 
-            var head = Label(c, "", 32, blue ? MatchManager.BlueColor : MatchManager.RedColor, TextAnchor.MiddleLeft, FontStyle.Bold); Size(head, 800, 48);
+            var head = Label(c, "", 32, TeamPalette.Light(!blue), TextAnchor.MiddleLeft, FontStyle.Bold); Size(head, 800, 48);
+            TeamTint(head, !blue);
             dyn.Add((head, () => NetSession.Online
                 ? (blue ? "AZUL" + (NetSession.IsHost ? " · você (anfitrião)" : " · anfitrião") : "VERMELHO" + (NetSession.IsClient ? " · você" : " · convidado"))
                 : blue ? "AZUL" + (GameConfig.players == GameConfig.Players.One ? " · você" : "") : "VERMELHO" + (GameConfig.players == GameConfig.Players.One ? " · computador" : ""), () => true));
@@ -470,15 +471,19 @@ public class GameUI : MonoBehaviour
         board = b.rectTransform; board.sizeDelta = new Vector2(760, 118);
 
         // Blue on the left, red on the right: the same order as the arena scoreboard (ScoreboardDisplay).
-        var redBox = Img("Red", b.transform, new Color(MatchManager.RedColor.r, MatchManager.RedColor.g, MatchManager.RedColor.b, 0.9f), round).rectTransform;
+        var redImg = Img("Red", b.transform, TeamPalette.Red, round); TeamTint(redImg, true, 0.9f);
+        var redBox = redImg.rectTransform;
         redBox.anchorMin = new Vector2(0.68f, 0); redBox.anchorMax = new Vector2(1, 1); redBox.offsetMin = new Vector2(4, 8); redBox.offsetMax = new Vector2(-8, -8);
-        var blueBox = Img("Blue", b.transform, new Color(MatchManager.BlueColor.r, MatchManager.BlueColor.g, MatchManager.BlueColor.b, 0.9f), round).rectTransform;
+        var blueImg = Img("Blue", b.transform, TeamPalette.Blue, round); TeamTint(blueImg, false, 0.9f);
+        var blueBox = blueImg.rectTransform;
         blueBox.anchorMin = new Vector2(0, 0); blueBox.anchorMax = new Vector2(0.32f, 1); blueBox.offsetMin = new Vector2(8, 8); blueBox.offsetMax = new Vector2(-4, -8);
 
         redScore = Label(redBox, "0", 70, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Fill(redScore.rectTransform); redScore.rectTransform.offsetMin = new Vector2(0, 18);
         blueScore = Label(blueBox, "0", 70, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Fill(blueScore.rectTransform); blueScore.rectTransform.offsetMin = new Vector2(0, 18);
         var rn = redTag = Label(redBox, "VERMELHO", 18, new Color(1, 1, 1, 0.85f), TextAnchor.LowerCenter, FontStyle.Bold); Fill(rn.rectTransform); rn.rectTransform.offsetMin = new Vector2(0, 6);
         var bn = blueTag = Label(blueBox, "AZUL", 18, new Color(1, 1, 1, 0.85f), TextAnchor.LowerCenter, FontStyle.Bold); Fill(bn.rectTransform); bn.rectTransform.offsetMin = new Vector2(0, 6);
+        // Text on the team fills: white, or Marinho on a fill too light for white (Daltonismo orange).
+        TeamInk(redScore, true); TeamInk(blueScore, false); TeamInk(redTag, true, 0.85f); TeamInk(blueTag, false, 0.85f);
 
         clockText = Label(b.transform, "2:00", 58, Color.white, TextAnchor.UpperCenter, FontStyle.Bold);
         Fill(clockText.rectTransform); clockText.rectTransform.offsetMax = new Vector2(0, -8);
@@ -538,11 +543,11 @@ public class GameUI : MonoBehaviour
         for (int t = 0; t < 2; t++)
         {
             bool blue = t == 1;
-            var tag = Img(blue ? "View Tag Blue" : "View Tag Red", hud.transform, blue ? MatchManager.BlueColor : MatchManager.RedColor, round);
-            tag.raycastTarget = false;
+            var tag = Img(blue ? "View Tag Blue" : "View Tag Red", hud.transform, TeamPalette.Light(!blue), round);
+            tag.raycastTarget = false; TeamTint(tag, !blue);
             var tr = viewTags[t] = tag.rectTransform; tr.sizeDelta = new Vector2(blue ? 120 : 190, 44);
             var tl = Label(tag.transform, blue ? "AZUL" : "VERMELHO", 26, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Fill(tl.rectTransform);
-            tl.gameObject.name = "Tag";
+            tl.gameObject.name = "Tag"; TeamInk(tl, !blue);
             tag.gameObject.SetActive(false);
         }
         LayoutViews();
@@ -554,7 +559,8 @@ public class GameUI : MonoBehaviour
         var bg = Img(blue ? "Tool Chip Blue" : "Tool Chip Red", hud.transform, Bg, round);
         c.go = bg.gameObject; c.rt = bg.rectTransform;
         c.rt.pivot = Vector2.zero; c.rt.sizeDelta = new Vector2(380, 92);
-        var edge = Img("Team", bg.transform, blue ? MatchManager.BlueColor : MatchManager.RedColor, round).rectTransform;   // team strip on the left
+        var edgeImg = Img("Team", bg.transform, TeamPalette.Light(!blue), round); TeamTint(edgeImg, !blue);
+        var edge = edgeImg.rectTransform;   // team strip on the left
         edge.anchorMin = Vector2.zero; edge.anchorMax = new Vector2(0, 1); edge.offsetMin = new Vector2(8, 10); edge.offsetMax = new Vector2(16, -10);
         c.name = Label(bg.transform, "", 30, Color.white, TextAnchor.UpperLeft, FontStyle.Bold); Fill(c.name.rectTransform);
         c.name.rectTransform.offsetMin = new Vector2(30, 0); c.name.rectTransform.offsetMax = new Vector2(-16, -10);
@@ -616,7 +622,7 @@ public class GameUI : MonoBehaviour
         if (!Split)
             return "W A S D ou setas: dirigir" + (toolPart != "" ? Sep + toolPart : "") + Sep + (NetSession.Online ? "Esc: menu" : "Esc: pausar")
                  + (many ? Sep + "Tab: trocar de robô" : "");
-        string tag = "<color=#" + ColorUtility.ToHtmlStringRGB(red ? MatchManager.RedColor : MatchManager.BlueColor) + ">" + (red ? "VERMELHO" : "AZUL") + "</color>";
+        string tag = "<color=#" + TeamPalette.Hex(red) + ">" + TeamPalette.Name(red) + "</color>";
         return tag + ": " + (red ? "setas" : "W A S D") + (toolPart != "" ? Sep + toolPart : "")
              + (many ? Sep + (red ? "Shift direito: trocar" : "Tab: trocar") : "");
     }
@@ -915,14 +921,16 @@ public class GameUI : MonoBehaviour
     public string ResultPeriodsText => resultPeriods.text;   // tests
     public string ResultSubText => resultSub.text;
 
-    // OPÇÕES: volumes, screen shake. Every change is saved at once (Settings, PlayerPrefs).
+    // OPÇÕES: volumes, screen shake, team colours, full screen. Every change is saved at once
+    // (Settings, PlayerPrefs) and applied live.
+    public const string TeamColoursRow = "Cores dos times", FullscreenRow = "Tela cheia";
     void BuildOptions()
     {
         options = Stretch("Options", root);
         var shade = Img("Shade", options.transform, new Color(0, 0, 0, 0.45f)); Fill(shade.rectTransform);
         var panel = Img("Panel", options.transform, MenuBg, round);
-        var pr = panel.rectTransform; pr.anchorMin = pr.anchorMax = new Vector2(0.5f, 0.5f); pr.sizeDelta = new Vector2(980, 680);
-        var col = Column("Col", panel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(880, 640), 10);
+        var pr = panel.rectTransform; pr.anchorMin = pr.anchorMax = new Vector2(0.5f, 0.5f); pr.sizeDelta = new Vector2(980, 830);
+        var col = Column("Col", panel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(880, 790), 10);
         var h = Label(col, "OPÇÕES", 64, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); Size(h, 880, 90);
         // Opened from the online MENU overlay, the match is still going: say so here too.
         optionsNote = Label(col, OverlayNoteText, 24, Dim, TextAnchor.MiddleCenter); Size(optionsNote, 880, 30);
@@ -932,6 +940,10 @@ public class GameUI : MonoBehaviour
         Row(col, "Música", () => Settings.Percent(Settings.Music), d => { Settings.Music = Settings.Step(Settings.Music, d); Settings.Save(); }, () => true);
         Row(col, "Efeitos", () => Settings.Percent(Settings.Effects), d => { Settings.Effects = Settings.Step(Settings.Effects, d); Settings.Save(); }, () => true);
         Row(col, "Tremor da tela", () => Settings.Shake ? "Ligado" : "Desligado", d => { Settings.Shake = !Settings.Shake; Settings.Save(); }, () => true);
+        // Daltonismo: blue vs orange; the red team is still called VERMELHO everywhere.
+        Row(col, TeamColoursRow, () => TeamPalette.SchemeName(Settings.TeamColours),
+            d => { Settings.TeamColours = Settings.TeamColours == TeamPalette.Scheme.Standard ? TeamPalette.Scheme.ColourBlind : TeamPalette.Scheme.Standard; Settings.Save(); }, () => true);
+        Row(col, FullscreenRow, () => Settings.Fullscreen ? "Ligada" : "Desligada", d => { Settings.Fullscreen = !Settings.Fullscreen; Settings.Save(); }, () => true);
         var hint = Label(col, "Tudo fica salvo para a próxima vez.", 24, Dim, TextAnchor.MiddleCenter); Size(hint, 880, 50);
         var buttons = RowGroup("Buttons", col, 880, 96, 24);
         Btn(buttons, "VOLTAR", BackFromOptions, 300, 84, false, ghost: true);
@@ -995,6 +1007,7 @@ public class GameUI : MonoBehaviour
         if (swapPending) { swapPending = false; if (swapNext && GameConfig.kind == GameConfig.Kind.Tournament) GameConfig.stage++; }
         else if (GameConfig.kind == GameConfig.Kind.Tournament) GameConfig.stage = 0;
         setup.SetActive(false); robots.SetActive(false);
+        if (!NetSession.Online) Settings.SaveSetup();   // J5: the next launch opens with this setup
         mm.StartMatch();
     }
 
@@ -1171,17 +1184,17 @@ public class GameUI : MonoBehaviour
         {
             bool won = blueWon == NetSession.IsHost;
             resultTitle.text = won ? "VITÓRIA!" : "DERROTA";
-            resultTitle.color = blueWon ? MatchManager.BlueColor : MatchManager.RedColor;
+            resultTitle.color = TeamPalette.Light(!blueWon);
         }
         else if (one)
         {
             resultTitle.text = mm.TournamentWon ? "CAMPEÃO!" : blueWon ? "VITÓRIA!" : "DERROTA";
-            resultTitle.color = blueWon ? MatchManager.BlueColor : MatchManager.RedColor;
+            resultTitle.color = TeamPalette.Light(!blueWon);
         }
         else
         {
             resultTitle.text = blueWon ? "AZUL VENCE!" : "VERMELHO VENCE!";
-            resultTitle.color = blueWon ? MatchManager.BlueColor : MatchManager.RedColor;
+            resultTitle.color = TeamPalette.Light(!blueWon);
         }
         // "VERMELHO VENCE!" at 92 px ran past the panel's edges: fit the title inside the column.
         resultTitle.fontSize = 92;
@@ -1325,8 +1338,8 @@ public class GameUI : MonoBehaviour
             periodText.text = mm.suddenDeath ? "MORTE SÚBITA" : "PERÍODO " + Mathf.Max(1, mm.period) + " DE 3";
             for (int i = 0; i < 2; i++)
             {
-                redDots[i].color = i < mm.periodsRed ? MatchManager.RedColor : new Color(1, 1, 1, 0.18f);
-                blueDots[i].color = i < mm.periodsBlue ? MatchManager.BlueColor : new Color(1, 1, 1, 0.18f);
+                redDots[i].color = i < mm.periodsRed ? TeamPalette.Red : new Color(1, 1, 1, 0.18f);
+                blueDots[i].color = i < mm.periodsBlue ? TeamPalette.Blue : new Color(1, 1, 1, 0.18f);
             }
 
             string count = ""; float countScale = 1f;
@@ -1398,6 +1411,13 @@ public class GameUI : MonoBehaviour
     }
 
     // ---- small UI kit ------------------------------------------------------------------------
+
+    // A graphic in a team's colour, repainted when the palette changes (OPÇÕES > Cores dos times).
+    static void TeamTint(Graphic g, bool red, float alpha = 1f) =>
+        TeamPalette.Follow(g, () => { var c = TeamPalette.Light(red); c.a = alpha; g.color = c; });
+    // Text on a team-coloured fill.
+    static void TeamInk(Graphic g, bool red, float alpha = 1f) =>
+        TeamPalette.Follow(g, () => { var c = TeamPalette.OnFill(red); c.a = alpha; g.color = c; });
 
     void Row(Transform parent, string label, Func<string> get, Action<int> change, Func<bool> visible, float width = 880)
     {

@@ -1,5 +1,69 @@
 # Changelog
 
+## v1.6.0 (unreleased): pacing, team colours, learning to play
+
+Online play is not compatible with v1.5.0: both players need the same version.
+
+### Match
+- **Quicker restarts.** The countdown after a goal is 2 s ("2, 1, VALENDO"); a new period still
+  starts with 3 s.
+- **The period break shows the score in periods**, blue first: "AZUL 1 x 0 VERMELHO em períodos".
+- **Sudden death lasts 90 s**, with a clock on the HUD and a "CHUTES A GOL" line. When time runs
+  out, the team with more shots on goal wins the period. Level shots: another face-off and
+  another 90 s. The result screen marks periods won on shots.
+- **DISCO PRESO:** if the puck barely moves for 5 s of play (pinned on the side boards or idle in
+  open ice), there's a short face-off. A scramble at a net doesn't count: that's an attack.
+  Holding the puck still in your claw doesn't count either, for up to 8 s.
+- **Fairer Fácil.** On Easy the AI goalkeeper reacts less often and sprints less. It never knocks
+  the puck toward its own net: it goes round the puck on the net side, or slows down and waits,
+  and it holds its shot while a robot stands in the way. It shoots only from in front of the net
+  (a shot from beside it rebounded the length of the rink), races a puck that is sliding at its own
+  net back to the front of the net instead of trailing it, turns round with the puck in its
+  claw instead of dropping it, and stops before it bumps a puck toward its own net.
+
+### Robots
+- **Team colour on every robot:** all lights and the Ímã magnets are in the team colour, the
+  robot's own colour is trim only, and the deck carries a shape as well as a colour (blue: a
+  forward chevron, red: two bars).
+- Matte paint: no more cyan reflections on the bodywork.
+- A robot's own trim colour turns grey when it could be mistaken for the other team, and the deck
+  marks sit on a dark plate so they read at a glance.
+
+### Menus and HUD
+- **Learn the controls:** a controls card during the countdown (one per view in 2 players), and
+  a COMO JOGAR panel on the title and in pause.
+- **Result screen:** the score for each period, and TROCAR ROBÔS to pick new robots before the
+  rematch.
+- **Leaving a match asks first** ("Sair da partida?"), with NÃO selected.
+- "2 JOGADORES" says it's split screen on one keyboard; the setup button no longer says JOGAR
+  when it doesn't start the match; copy uses "x" for scores.
+- Banners shrink to fit; the periods banner stays up for 3 s.
+
+### Options
+- **Cores dos times: Padrão / Daltonismo.** Daltonismo turns the red team orange (brand Laranja
+  Trator #F28C1A) on the HUD, robots, arena lights, scoreboard and markers, the fans' shirts in
+  the stands, the goals' light strips and the red lines on the Gelo ice. The change shows at once,
+  even mid-match. Grey fans and the white boards stay as they are. The team names stay AZUL and
+  VERMELHO.
+- **Tela cheia: Ligada / Desligada**, saved and applied at launch.
+- The match setup (mode, format, rink, difficulty, robots) is remembered between launches.
+
+### Cameras
+- **2 players:** each half of the split screen has a wider view, so the puck ahead stays in sight.
+- **At the boards** the camera no longer looks straight down: the far boards stay in view.
+  Sliding or bumping along the boards no longer makes the view zoom in and out: it holds the wide
+  view for a moment, then eases back.
+
+### Online
+- **Clear connection errors** in Portuguese that say what to do, a busy state and a cancel
+  button while connecting.
+- Your IP is shown only when you host, and COPIAR copies exactly what the join field accepts.
+
+### Under the hood
+- `MatchManager` split into smaller parts (team roster, player markers, cameras, arena layout,
+  music, online view).
+- Fixed the sparks and tilt tests and the flaky AI match tests; the full PlayMode suite passes.
+
 ## v1.5.0: PUCKBOTS, game feel, split screen, options
 
 Online play is not compatible with v1.4.x: both players need v1.5.0.

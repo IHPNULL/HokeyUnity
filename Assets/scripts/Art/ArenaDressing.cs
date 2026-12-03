@@ -12,8 +12,9 @@ using UnityEngine;
 // per arena (Clássica / Gelo / Fábrica).
 public static class ArenaDressing
 {
-    public static readonly Color BlueGlow = new Color(0.08f, 0.42f, 1f) * 2.6f;
-    public static readonly Color RedGlow = new Color(1f, 0.07f, 0.04f) * 2.6f;
+    // Team neon (TeamPalette: follows Padrão / Daltonismo live).
+    public static Color BlueGlow => TeamPalette.Glow(false) * 2.6f;
+    public static Color RedGlow => TeamPalette.Glow(true) * 2.6f;
     static readonly Color PuckGlow = new Color(0.1f, 0.85f, 1f) * 3.2f;
 
     static Transform root;
@@ -23,6 +24,7 @@ public static class ArenaDressing
     public static IReadOnlyDictionary<string, int> Triangles => tris;   // for the art report
     public static int Theme { get; private set; }
     public static bool Enabled = true;   // false: plain arena (for before/after comparisons)
+    public static Material TeamNeon(bool red) { Materials(); return red ? neonRed : neonBlue; }   // tests
 
     // ---- entry points ---------------------------------------------------------------------------
 
@@ -378,6 +380,9 @@ public static class ArenaDressing
             // Dark gunmetal frame so the neon trim reads crisply (renderers only; colliders untouched).
             foreach (var part in new[] { "Post L", "Post R", "Crossbar", "Back Top", "Base L", "Base R", "Base Back" })
             { var t = vis.transform.Find(part); if (t && t.TryGetComponent(out Renderer pr2)) pr2.sharedMaterial = metal; }
+            // The light strip over the crossbar is team-coloured (FrameRed / FrameBlue assets): team neon
+            // instead, so it follows TeamPalette (Daltonismo) like the rest of the trim.
+            { var t = vis.transform.Find("Light Strip"); if (t && t.TryGetComponent(out Renderer ls)) ls.sharedMaterial = red ? neonRed : neonBlue; }
             if (pl.size == Vector3.zero || pr.size == Vector3.zero) continue;
             float dir = vis.transform.position.x > Rink.Center.x ? -1f : 1f;   // toward the rink
             var m = new FacetMesh();
@@ -428,15 +433,15 @@ public static class ArenaDressing
     static void Materials()
     {
         if (neonBlue) return;
-        neonBlue = Mat("Neon Blue", new Color(0.1f, 0.3f, 0.7f), 0f, 0.9f, BlueGlow);
-        neonRed = Mat("Neon Red", new Color(0.7f, 0.08f, 0.05f), 0f, 0.9f, RedGlow);
+        neonBlue = TeamPalette.Tint(Mat("Neon Blue", TeamPalette.Neon(false), 0f, 0.9f, BlueGlow), false, TeamPalette.Neon, r => TeamPalette.Glow(r) * 2.6f);
+        neonRed = TeamPalette.Tint(Mat("Neon Red", TeamPalette.Neon(true), 0f, 0.9f, RedGlow), true, TeamPalette.Neon, r => TeamPalette.Glow(r) * 2.6f);
         neonWhite = Mat("Neon White", Color.white, 0f, 0.9f, new Color(1f, 0.95f, 0.9f) * 2f);
         lamp = Mat("Lamp Lens", Color.white, 0f, 0.95f, new Color(1f, 0.97f, 0.9f) * 3.2f);
         panel = Mat("Ad Panel", new Color(0.035f, 0.04f, 0.06f), 0.4f, 0.75f);
         metal = Mat("Truss Metal", new Color(0.09f, 0.095f, 0.11f), 0.85f, 0.55f);
         apronMat = Mat("Apron", new Color(0.025f, 0.027f, 0.035f), 0.2f, 0.45f);
-        bannerBlue = Mat("Banner Blue", new Color(0.03f, 0.08f, 0.22f), 0f, 0.35f, new Color(0.02f, 0.06f, 0.2f));
-        bannerRed = Mat("Banner Red", new Color(0.22f, 0.025f, 0.02f), 0f, 0.35f, new Color(0.2f, 0.02f, 0.015f));
+        bannerBlue = TeamPalette.Tint(Mat("Banner Blue", TeamPalette.Cloth(false), 0f, 0.35f, TeamPalette.ClothGlow(false)), false, TeamPalette.Cloth, TeamPalette.ClothGlow);
+        bannerRed = TeamPalette.Tint(Mat("Banner Red", TeamPalette.Cloth(true), 0f, 0.35f, TeamPalette.ClothGlow(true)), true, TeamPalette.Cloth, TeamPalette.ClothGlow);
         puckRim = Mat("Puck Rim", new Color(0.1f, 0.8f, 1f), 0f, 0.9f, PuckGlow);
         ledWhite = Mat("LED White", new Color(0.9f, 0.92f, 1f), 0f, 0.8f, new Color(1f, 0.97f, 0.92f) * 1.8f);
         accent = Mat("Arena Accent", new Color(0.5f, 0.55f, 0.6f), 0f, 0.9f, new Color(0.85f, 0.9f, 1f) * 2.2f);

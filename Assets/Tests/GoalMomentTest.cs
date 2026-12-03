@@ -296,6 +296,81 @@ public class GoalMomentTest
         finally { MatchManager.PuckStuckTime = MatchManager.DefaultPuckStuckTime; }
     }
 
+    // Sprint 6 A2: a player holding the puck still in the claw isn't a stall. The stuck timer stops
+    // while a human-driven robot has the puck in its claw, for HeldPuckPause at one spot; then it
+    // runs again, so holding it forever still ends in DISCO PRESO. An AI robot's claw gets no pause.
+    static void PuckInClaw(GameObject robot, Rigidbody prb)
+    {
+        var tools = robot.GetComponent<RobotTools>();
+        Assert.AreEqual(RobotTool.Claw, tools.Tool, robot.name + " has the claw");
+        var rb = robot.GetComponent<Rigidbody>(); rb.linearVelocity = Vector3.zero; rb.angularVelocity = Vector3.zero;
+        var spot = robot.transform.TransformPoint(new Vector3(0f, tools.CradleY, 0f)); spot.y = prb.position.y;
+        prb.position = spot; prb.linearVelocity = Vector3.zero; prb.angularVelocity = Vector3.zero;
+    }
+
+    [UnityTest]
+    public IEnumerator PlayerHoldingThePuckInTheClawIsNotStuck()
+    {
+        yield return Load();   // 2 players: both robots are driven by people
+        GameConfig.Robots(true)[0] = "omega";   // the claw
+        MatchManager.PuckStuckTime = 1f;
+        try
+        {
+            mm.StartMatch();
+            yield return WaitState("Playing", 5);
+            ParkRobots();
+            var blue = mm.TeamRobots(Team.Blue)[mm.HumanIndex(Team.Blue)];
+            var brb = blue.GetComponent<Rigidbody>(); brb.position = W(400, 400, brb.position.y);
+            var prb = mm.Puck.GetComponent<Rigidbody>();
+            yield return new WaitForFixedUpdate();
+            PuckInClaw(blue, prb);
+            float t = 0;
+            // Held still (no keys pressed) for well past the stuck time: no face-off, the timer stays at its start.
+            while (t < 4f * MatchManager.PuckStuckTime) { t += Time.deltaTime; yield return null; }
+            Assert.IsTrue(blue.GetComponent<RobotTools>().InClaw, "the puck is still in the claw");
+            Assert.AreEqual("Playing", State, "no face-off while a player holds the puck");
+            Assert.AreEqual(0, mm.StuckFaceoffs);
+            Assert.Less(mm.StuckFor, 0.1f, "the stuck timer doesn't run");
+            Assert.Greater(mm.HeldFor, 3f * MatchManager.PuckStuckTime);
+            // Holding forever: after HeldPuckPause the timer runs again and the face-off comes.
+            while (State == "Playing" && t < MatchManager.HeldPuckPause + MatchManager.PuckStuckTime + 2f) { t += Time.deltaTime; yield return null; }
+            Debug.Log($"PROBE held puck: DISCO PRESO after {t:F2} s held");
+            Assert.AreEqual(1, mm.StuckFaceoffs, "held for good: DISCO PRESO");
+            Assert.GreaterOrEqual(t, MatchManager.HeldPuckPause + MatchManager.PuckStuckTime - 0.2f, "not before the pause and the stuck time");
+            Assert.AreEqual(MatchManager.PuckStuckText, ui.BannerText);
+            mm.QuitToMenu();
+        }
+        finally { MatchManager.PuckStuckTime = MatchManager.DefaultPuckStuckTime; }
+    }
+
+    [UnityTest]
+    public IEnumerator AIHoldingThePuckInTheClawGetsNoPause()
+    {
+        yield return Load(GameConfig.Players.One);   // red is the AI (its robot 0 is the built-in Omega, a claw)
+        MatchManager.PuckStuckTime = 1f;
+        try
+        {
+            mm.StartMatch();
+            yield return WaitState("Playing", 5);
+            Assert.Less(mm.HumanIndex(Team.Red), 0, "red has no player");
+            ParkRobots();
+            var red = mm.TeamRobots(Team.Red)[0];
+            red.GetComponent<RobotMotor>().enabled = false;   // it just sits there with the puck
+            var rrb = red.GetComponent<Rigidbody>(); rrb.position = W(900, 400, rrb.position.y);
+            var prb = mm.Puck.GetComponent<Rigidbody>();
+            yield return new WaitForFixedUpdate();
+            PuckInClaw(red, prb);
+            float t = 0;
+            while (t < 0.3f) { t += Time.deltaTime; yield return null; }
+            Assert.IsTrue(red.GetComponent<RobotTools>().InClaw, "the puck is in the AI's claw");
+            while (State == "Playing" && t < MatchManager.PuckStuckTime + 2f) { t += Time.deltaTime; yield return null; }
+            Assert.AreEqual(1, mm.StuckFaceoffs, "an AI holding the puck still faces off at the normal time");
+            Assert.Less(t, MatchManager.PuckStuckTime + 1f);
+            mm.QuitToMenu();
+        }
+        finally { MatchManager.PuckStuckTime = MatchManager.DefaultPuckStuckTime; }
+    }
+
     // A scramble at a net (or beside it) is an attack, not a stall: no face-off there.
     [UnityTest]
     public IEnumerator PuckStillBesideANetIsNotStuck()
@@ -308,9 +383,12 @@ public class GoalMomentTest
             yield return WaitState("Playing", 5);
             ParkRobots();
             var prb = mm.Puck.GetComponent<Rigidbody>();
-            var spot = Rink.BlueGoal + new Vector3(0f, prb.position.y, -320f);   // beside the net, by the end boards
+            var spot = Rink.BlueGoal + new Vector3(0f, prb.position.y, -260f);   // beside the net, by the end boards
             Assert.IsTrue(MatchManager.NearNet(spot));
             Assert.IsFalse(MatchManager.NearNet(Rink.Center));
+            // Corners where the 3x3 AI test once stalled: not the net area, so they face off.
+            Assert.IsFalse(MatchManager.NearNet(Rink.BlueGoal + new Vector3(120f, 0f, 414f)), "corner in front of the goal line");
+            Assert.IsFalse(MatchManager.NearNet(Rink.RedGoal + new Vector3(8f, 0f, 352f)), "end boards beside the net");
             for (int i = 0; i < 25; i++) { prb.position = spot; prb.linearVelocity = Vector3.zero; yield return new WaitForSeconds(0.1f); }
             Assert.AreEqual("Playing", State, "no face-off at the net");
             Assert.AreEqual(0, mm.StuckFaceoffs);
