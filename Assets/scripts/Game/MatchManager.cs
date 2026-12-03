@@ -82,9 +82,10 @@ public class MatchManager : MonoBehaviour
     // The puck barely moved for PuckStuckTime of play (robots pinning it on the boards or in a
     // corner): a face-off, like DISCO FORA. "Barely" = it stayed within PuckStuckRadius of where it
     // stopped; a held puck that is carried around keeps moving. Not near a net: a scramble at the
-    // net or beside it is an attack (they often end in a goal), not a stall.
+    // net or beside it is an attack (they often end in a goal), not a stall. The net area is a circle
+    // cut to NetAreaHalfWidth across the rink, so the corners of the big rink stay outside it.
     public const string PuckStuckText = "DISCO PRESO";
-    public const float PuckStuckRadius = 120f, NetAreaRadius = 450f;
+    public const float PuckStuckRadius = 120f, NetAreaRadius = 450f, NetAreaHalfWidth = 300f;
     public const float DefaultPuckStuckTime = 5f;
     public static float PuckStuckTime = DefaultPuckStuckTime;   // tests may shorten it
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -201,7 +202,9 @@ public class MatchManager : MonoBehaviour
         Kickoff(FaceoffCountdownTime);
     }
 
-    internal static bool NearNet(Vector3 p) => Vector3.Distance(p, Rink.BlueGoal) < NetAreaRadius || Vector3.Distance(p, Rink.RedGoal) < NetAreaRadius;
+    internal static bool NearNet(Vector3 p) => InNetArea(p, Rink.BlueGoal) || InNetArea(p, Rink.RedGoal);
+    static bool InNetArea(Vector3 p, Vector3 goal) =>
+        Mathf.Abs(p.z - goal.z) < NetAreaHalfWidth && Vector3.Distance(new Vector3(p.x, 0f, p.z), new Vector3(goal.x, 0f, goal.z)) < NetAreaRadius;
 
     void TrackStuckPuck()
     {

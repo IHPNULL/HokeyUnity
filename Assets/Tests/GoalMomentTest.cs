@@ -308,9 +308,12 @@ public class GoalMomentTest
             yield return WaitState("Playing", 5);
             ParkRobots();
             var prb = mm.Puck.GetComponent<Rigidbody>();
-            var spot = Rink.BlueGoal + new Vector3(0f, prb.position.y, -320f);   // beside the net, by the end boards
+            var spot = Rink.BlueGoal + new Vector3(0f, prb.position.y, -260f);   // beside the net, by the end boards
             Assert.IsTrue(MatchManager.NearNet(spot));
             Assert.IsFalse(MatchManager.NearNet(Rink.Center));
+            // Corners where the 3x3 AI test once stalled: not the net area, so they face off.
+            Assert.IsFalse(MatchManager.NearNet(Rink.BlueGoal + new Vector3(120f, 0f, 414f)), "corner in front of the goal line");
+            Assert.IsFalse(MatchManager.NearNet(Rink.RedGoal + new Vector3(8f, 0f, 352f)), "end boards beside the net");
             for (int i = 0; i < 25; i++) { prb.position = spot; prb.linearVelocity = Vector3.zero; yield return new WaitForSeconds(0.1f); }
             Assert.AreEqual("Playing", State, "no face-off at the net");
             Assert.AreEqual(0, mm.StuckFaceoffs);
