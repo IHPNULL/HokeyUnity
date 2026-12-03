@@ -9,6 +9,9 @@ public class RobotTools : MonoBehaviour
     public RobotTool Tool => spec ? spec.tool : RobotTool.None;
     public float Cooldown => Mathf.Max(0f, readyAt - Time.time);
     public bool Holding { get; private set; }      // Claw: puck in the cradle
+    // Claw: the puck sits deep in the pocket, carried or not (a robot standing still with the puck
+    // in its claw isn't Holding: the cradle only carries while driving). Host; DISCO PRESO reads it.
+    public bool InClaw { get; private set; }
     public int Uses { get; private set; }
     public int Grabs { get; private set; }         // Claw: catches (for tests)
     float heldAt = -10f;          // for tests
@@ -33,7 +36,7 @@ public class RobotTools : MonoBehaviour
 
     public void Setup(RobotSpec s)
     {
-        spec = s; readyAt = 0; Holding = false; lastAction = false;
+        spec = s; readyAt = 0; Holding = InClaw = false; lastAction = false;
         mover = GetComponent<RobotMotor>(); body = GetComponent<Rigidbody>();
     }
 
@@ -109,14 +112,15 @@ public class RobotTools : MonoBehaviour
     // Claw: a puck in the pocket follows the robot while it isn't turning hard or getting hit.
     void Cradle()
     {
-        var p = FindPuck(); if (!p || RobotMotor.Frozen) { Holding = false; return; }
-        if (Time.time - releasedAt < ClawCooldown) { Holding = false; return; }
+        var p = FindPuck(); if (!p || RobotMotor.Frozen) { Holding = InClaw = false; return; }
+        if (Time.time - releasedAt < ClawCooldown) { Holding = InClaw = false; return; }
         Vector3 rv = body.linearVelocity; rv.y = 0;
         Vector3 pv = p.linearVelocity; pv.y = 0;
         // Only a puck deep in the pocket, while the robot is really driving (pinned against the
         // boards the cradle would just squeeze the puck out sideways).
         var l = transform.InverseTransformPoint(p.position);
         bool inside = InPocket(p.position) && l.y > PocketBack - 0.55f;
+        InClaw = inside;
         float spin = Mathf.Abs(mover.Vertical) * GameConfig.rotation * mover.turnMul;   // deg per 50 Hz step
         bool slip = (pv - rv).magnitude > 1100f || spin > 7.5f || rv.magnitude < 120f;
         if (!inside || slip) { Holding = false; return; }
