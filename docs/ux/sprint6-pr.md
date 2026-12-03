@@ -18,6 +18,18 @@ Three tracks, each merged with `--no-ff` (one merge commit each). Full notes per
   faces off after 13 s at most. AI robots get no pause. Host-only logic.
 - Tests: `AIFairnessTest.EasyGoesAroundThePuckWithoutKnockingItAtItsOwnNet`,
   `GoalMomentTest.PlayerHoldingThePuckInTheClawIsNotStuck`, `GoalMomentTest.AIHoldingThePuckInTheClawGetsNoPause`.
+- **Round 2 on `release/sprint6` (Fácil own goals, from failure traces).** Most own goals were pucks
+  rebounding the length of the rink while Fácil, seeing them 0.4 s late, trailed behind. Fácil now
+  races such a puck back to the slot in front of its net at its existing 0.7 sprint, and cuts in front
+  once ahead. It shoots only within 40° of the rink axis (shots from beside the net rebounded into its
+  own net), and it keeps rolling at 200 units/s or more with the puck in the claw, so it turns round
+  with the puck instead of dropping it. Its slow approach to a drifting puck now reads the real puck's
+  speed. The own-net guard now brakes from the moment it would touch the puck, not from the closest
+  approach of the two centres, which came about 0.4 s too late: this is what made round 1's own test
+  (`EasyGoesAroundThePuckWithoutKnockingItAtItsOwnNet`) fail in every launch with the other round-2
+  changes. All Fácil-only. Reaction time, sprint and the 50 % keeper are unchanged. Tests:
+  `AIFairnessTest.EasyTurnsRoundWithThePuckInTheClaw`, `EasyDoesNotShootFromBesideTheNet`,
+  `EasyRacesAPuckBackToItsNet` (×3 rinks), `EasyStopsShortOfThePuckOnItsNetSide`.
 
 ### B. Camera (`fix/camera-sprint6` @ 945397e, merge 80e3f46)
 - **Pinned-camera zoom hysteresis** in `RobotCameraRig`. The zoom keeps the deepest pull-in and lets
@@ -79,6 +91,36 @@ merged branch did no worse (3 in 30). The track A note reported 5/5 for Gelo and
 rinks; Clássica is clearly weaker than that. Fácil still scores own goals there (up to 3 in one run),
 and the guard doesn't stop them all. 3x3 can still go the full 120 s without a goal.
 
+### Round 2 (Fácil own goals): 10 launches before and after
+
+There were 10 separate editor launches per side. Each launch ran Easy farCorner and ownCorner on all
+three rinks plus `ThreeVsThreeBigRinkSwitchAndPlay`, with the start timing varied (0 to 2 short tests
+first). Before is HEAD 089ddf2; after is the round-2 commit. Test limits are unchanged.
+
+| Test | Before: pass | Before: own goals | After: pass | After: own goals |
+|---|---|---|---|---|
+| Easy farCorner Clássica | 10/10 | 0 | 10/10 | 0 |
+| Easy farCorner Gelo | 9/10 | 2 | 10/10 | 0 |
+| Easy farCorner Fábrica | 8/10 | 2 | 10/10 | 1 |
+| Easy ownCorner Clássica | 10/10 | 0 | 10/10 | 0 |
+| Easy ownCorner Gelo | 10/10 | 0 | 10/10 | 0 |
+| Easy ownCorner Fábrica | 9/10 | 1 | 10/10 | 0 |
+| **Easy total** | **56/60** | **5** | **60/60** | **1** |
+| 3x3 (Médio, 120 s) | 9/10 | n/a | 8/10 | n/a |
+
+3x3 misses about 13 % of the time (4 in 30 across the before batch and two after batches). These changes don't touch it: they are Fácil-only, and
+that test plays Médio. It is a no-goal stalemate, not a stuck puck: the puck goes end to end all match. Details are in the track A
+round 2 notes.
+
+That table is from before the touch-timed brake (the last round-2 change). With it, all separate
+launches: `EasyGoesAroundThePuckWithoutKnockingItAtItsOwnNet` alone 10/10; with the other three round-2
+tests 10/10 (it failed 5 of 5 such launches before); Easy farCorner + ownCorner on 3 rinks 42/42 with
+0 own goals in 7 launches (the same 7 launches before: 42/42). The race back now stays in front once
+it has got ahead (a full-suite run let one Clássica puck past it): `EasyRacesAPuckBackToItsNet` 15/15
+in 5 more launches. Tuning runs had one Fábrica farCorner 90 s without a goal, with the guard not
+braking; a 24-match Fábrica farCorner soak per version was 24/24 both ways (mean time to score 11.4 s
+before, 9.8 s after). Full PlayMode suite: 203/203 passed.
+
 ## Mac Release build
 
 `BuildMac.Release` → `Builds/HockeyUnity.app` (121 MB, `CFBundleShortVersionString` 1.5.0), built
@@ -125,7 +167,13 @@ afterwards.
    This was seen with the screen locked, so check it on an unlocked Mac. `Settings.cs` is unchanged
    in sprint 6, so this is from sprint 5 if it is real.
 10. **AI match test flakiness (AI track follow-up).** See the two rerun tables. Easy farCorner failed
-    6 times in 33 runs overall (merged and baseline), from own goals or no goal within 90 s, mostly on Clássica and Fábrica. 3x3 once went 120 s
-    without a goal. This needs a decision: more Fácil work, or wider test limits.
+    6 times in 33 runs overall (merged and baseline), from own goals or no goal within 90 s, mostly on
+    Clássica and Fábrica. Round 2 fixed most of the Fácil part: 60/60 with 1 own goal in 10 launches
+    (before: 56/60, 5 own goals), then 42/42 with 0 own goals in 7 launches after the touch-timed
+    brake. Fácil is still sometimes slow to score on Fábrica farCorner (one 90 s no-goal run while
+    tuning, not a new-brake effect per a 24-match soak). Still open: 3x3 on Médio goes 120 s without a goal about 1 time in 8 (4 in 30),
+    before and after. Decide whether to accept that, lengthen that test's limit, or make 3x3 attacks
+    stronger (a Médio design change). Also playtest Fácil racing back to its net: does it look too
+    clever for Fácil?
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

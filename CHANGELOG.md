@@ -16,7 +16,10 @@ Online play is not compatible with v1.5.0: both players need the same version.
   Holding the puck still in your claw doesn't count either, for up to 8 s.
 - **Fairer Fácil.** On Easy the AI goalkeeper reacts less often and sprints less. It never knocks
   the puck toward its own net: it goes round the puck on the net side, or slows down and waits,
-  and it holds its shot while a robot stands in the way.
+  and it holds its shot while a robot stands in the way. It shoots only from in front of the net
+  (a shot from beside it rebounded the length of the rink), races a puck that is sliding at its own
+  net back to the front of the net instead of trailing it, turns round with the puck in its
+  claw instead of dropping it, and stops before it bumps a puck toward its own net.
 
 ### Robots
 - **Team colour on every robot:** all lights and the Ímã magnets are in the team colour, the
