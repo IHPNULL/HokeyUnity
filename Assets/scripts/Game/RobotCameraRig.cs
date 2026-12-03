@@ -10,9 +10,10 @@ using UnityEngine;
 //   and other robots (not the robot itself, the puck or the markers). When it's blocked the camera
 //   comes in to the hit at once and eases back out slowly (ArmOutHalfLife). The shorter the arm, the
 //   more it looks down at the robot and the wider the view (ArmRaise, ArmAimUp, ArmFov), so a robot
-//   backed into the boards stays in frame with the rink ahead in view.
+//   backed into the boards stays in frame with the rink ahead in view. The tilt and the wider view
+//   follow a held, rate-limited copy of the arm (Zoom), so the boards don't pump the view.
 // - field of view: the view's own (ViewFov: the prefab's, or MatchCameras.SplitFov in 2 Players),
-//   widening toward ArmFov with the arm; the camera's fieldOfView is written here every frame.
+//   widening toward ArmFov with the zoom; the camera's fieldOfView is written here every frame.
 // - switch: when a team's player takes another robot, the new camera starts at the old camera's
 //   pose and blends to its own over SwitchTime instead of cutting; across more than
 //   SwitchCutDistance it cuts (a blend that long would sweep the whole rink in a quarter second).
@@ -47,8 +48,17 @@ public class RobotCameraRig : MonoBehaviour
     public static float ArmRaise = 0.1f;         // extra height at a fully pulled-in arm, x the chase height
     public static float ArmAimUp = 22f;          // ...looking at the robot, tipped up this much (deg): the robot sits low in the view, the ice ahead shows
     public static float ArmFov = 65f;            // vertical field of view at a fully pulled-in arm (never narrower than the view's own)
-    public const float ArmTiltFrom = 0.1f, ArmTiltFull = 0.7f;   // rise / tilt from an arm 10 % short to fully at 70 % short (pinned at the boards ~80 %)
-    public const float ArmTiltInHalfLife = 0.05f; // the rise / tilt follows the arm through a short filter (no pops)
+    public const float ArmTiltFrom = 0.1f, ArmTiltFull = 0.7f;   // rise / tilt / widen from an arm 10 % short to fully at 70 % short (pinned at the boards ~80 %)
+    public const float ArmTiltInHalfLife = 0.05f; // ArmIn: the arm through a short filter (tests read it)
+    // Zoom (sprint 6): the field of view and the tilt toward the robot don't follow the arm itself
+    // but a calmer copy of how far it is pulled in (the share of the chase offset it is short), so a
+    // robot hitting, sliding or bumping along the boards doesn't pump the view in and out. The copy
+    // takes the arm's deepest pull-in and lets go only once the arm has been more than ZoomBand
+    // further out for ZoomHold (a bounce off the boards or a wiggle while pinned keeps the view);
+    // either way through a spring that never moves faster than ZoomMaxRate (share per second: the
+    // whole zoom in no less than a second, at most 25 deg/s of field of view in 1 Player, 10 in 2).
+    // The tilt looks at the robot from where the camera would be at that copied arm, so it is as calm.
+    public const float ZoomHold = 0.6f, ZoomBand = 0.15f, ZoomSmoothTime = 0.2f, ZoomMaxRate = 0.6f;
     public const float GoalInTime = 0.7f, GoalOutTime = 0.6f;
     public const float GoalViewBack = 640f, GoalViewUp = 270f, GoalViewSide = 230f, GoalLookUp = 20f;
     public const float ShakeTime = 0.45f, ShakeAngle = 1.4f, ShakeFreq = 22f;
@@ -58,7 +68,10 @@ public class RobotCameraRig : MonoBehaviour
     Vector3 restPos; Quaternion restRot; bool restSet;
     Vector3 followPos, lastRobotPos; float followYaw; bool hasFollow;
     float arm; bool armSet;                     // spring arm length now (world units from the pivot)
-    float armIn;                                // 0 arm out .. 1 fully in, filtered: drives the rise and tilt
+    float armIn;                                // 0 arm out .. 1 fully in, the arm through a short filter (tests)
+    float zoomShort, zoomVel, zoomHeld, zoomHoldT;   // the arm's shortfall (0 out .. 1), held and rate-limited
+    float zoom;                                 // 0 .. 1 from zoomShort as armIn from the arm: drives the rise, tilt and field of view
+    Vector3 armPivot, armDir;                   // the spring arm's line this frame
     static readonly RaycastHit[] hits = new RaycastHit[24];
 
     // Switch blend.
@@ -78,8 +91,9 @@ public class RobotCameraRig : MonoBehaviour
     public bool ArmBlocked { get; private set; }  // the spring arm is shorter than the chase offset (tests)
     public float ArmLength => arm;
     public float ArmIn => armIn;
+    public float Zoom => zoom;
     // Field of view: the prefab's (1 Player), or the one MatchCameras sets for the view (2 Players'
-    // short halves); it opens toward ArmFov as the arm comes in.
+    // short halves); it opens toward ArmFov with the zoom as the arm comes in.
     Camera cam; float prefabFov, viewFov;
     public float PrefabFov { get { Init(); return prefabFov; } }
     public float ViewFov { get { Init(); return viewFov > 0f ? viewFov : prefabFov; } set { Init(); viewFov = value; if (cam) cam.fieldOfView = ViewFov; } }
@@ -214,7 +228,7 @@ public class RobotCameraRig : MonoBehaviour
             }
         }
         transform.SetPositionAndRotation(pos, rot);
-        if (cam) { float b = ViewFov; cam.fieldOfView = Mathf.Lerp(b, Mathf.Max(b, ArmFov), Smooth(armIn) * (1f - g)); }
+        if (cam) { float b = ViewFov; cam.fieldOfView = Mathf.Lerp(b, Mathf.Max(b, ArmFov), zoom * (1f - g)); }
     }
 
     // Spring arm: the camera sits on the line pivot -> want, no farther out than the first thing in
@@ -226,8 +240,9 @@ public class RobotCameraRig : MonoBehaviour
     Vector3 SpringArm(Vector3 pivot, Vector3 want, float dt, bool reset)
     {
         Vector3 d = want - pivot; float len = d.magnitude;
+        armPivot = pivot; armDir = Vector3.zero;
         if (len < 1f) { arm = len; armSet = true; ArmBlocked = false; return want; }
-        Vector3 dir = d / len;
+        Vector3 dir = d / len; armDir = dir;
         float allowed = Mathf.Min(len, Cast(pivot, dir, len, false));
         Vector3 flat = new Vector3(d.x, 0f, d.z); float fl = flat.magnitude;
         if (fl > 1f)
@@ -247,23 +262,43 @@ public class RobotCameraRig : MonoBehaviour
     // The shorter the arm, the higher the camera and the more it looks down at the robot: at a fully
     // pulled-in arm it sits ArmRaise x the chase height higher, looking down at the robot (ArmAimUp above it),
     // with the field of view opened to ArmFov (applied at the end of LateUpdate).
-    // Straight up from a spot the arm already cleared, so it never crosses the glass; through a short
-    // filter, so a robot sliding past behind doesn't pop the view.
+    // Straight up from a spot the arm already cleared, so it never crosses the glass. All of it follows
+    // the zoom (UpdateZoom), not the arm, so the boards don't pump or nod the view.
     void ArmTilt(ref Vector3 pos, ref Quaternion rot, float full, Quaternion yr, Vector3 relPos, float dt, bool reset)
     {
         float want = full > 1f ? Mathf.Clamp01((1f - arm / full - ArmTiltFrom) / (ArmTiltFull - ArmTiltFrom)) : 0f;
         if (reset || dt <= 0f) armIn = want;
         else armIn += (want - armIn) * Damp(want > armIn ? ArmTiltInHalfLife : ArmOutHalfLife, dt);
-        float k = Smooth(armIn);
+        UpdateZoom(full > 1f ? Mathf.Clamp01(1f - arm / full) : 0f, dt, reset);
+        float k = zoom;
         if (k <= 1e-4f) return;
-        pos += Vector3.up * (Mathf.Max(relPos.y, 0f) * ArmRaise * k);
-        Vector3 look = followPos - pos;
+        // Straight up from the spot the arm cleared (inside the rink, so never over the glass).
+        Vector3 raise = Vector3.up * (Mathf.Max(relPos.y, 0f) * ArmRaise * Smooth(k));
+        pos += raise;
+        // Looking at the robot from the zoom's arm, not the arm's: a bounce doesn't nod the view.
+        Vector3 from = armPivot + armDir * (full * (1f - zoomShort)) + raise;
+        Vector3 look = followPos - from;
         if (look.sqrMagnitude < 1f) return;
         // Up hint between world up and the nose: looking steeply down, the top of the view is still
         // the way the robot faces (no spin from a degenerate world-up look).
         Vector3 nose = yr * Vector3.forward;
         var down = Quaternion.LookRotation(look, Vector3.up + nose) * Quaternion.Euler(-ArmAimUp, 0f, 0f);
         rot = Quaternion.Slerp(rot, down, k);
+    }
+
+    // The zoom holds the arm's deepest shortfall until the arm has been out past the band for
+    // ZoomHold, and follows that through a rate-limited spring.
+    void UpdateZoom(float shortfall, float dt, bool reset)
+    {
+        if (reset || dt <= 0f) { zoomShort = zoomHeld = shortfall; zoomVel = 0f; zoomHoldT = 0f; }
+        else
+        {
+            if (shortfall >= zoomHeld) { zoomHeld = shortfall; zoomHoldT = 0f; }
+            else if (shortfall > zoomHeld - ZoomBand) zoomHoldT = 0f;
+            else if ((zoomHoldT += dt) >= ZoomHold) zoomHeld = shortfall;
+            zoomShort = Mathf.Clamp01(Mathf.SmoothDamp(zoomShort, zoomHeld, ref zoomVel, ZoomSmoothTime, ZoomMaxRate, dt));
+        }
+        zoom = Mathf.Clamp01((zoomShort - ArmTiltFrom) / (ArmTiltFull - ArmTiltFrom));
     }
 
     // Distance the sphere travels before it touches something that should stop the camera.
